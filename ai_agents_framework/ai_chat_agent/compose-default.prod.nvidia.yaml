@@ -1,5 +1,6 @@
 include:
   - ../../common/proxy_setup_image_helpers/compose-proxy-trust.yaml
+  - ../ai_agent/compose-default.prod.nvidia.yaml
 
 x-proxy-vars: &proxy-vars
   HTTP_PROXY: ${HTTP_PROXY}
@@ -22,6 +23,8 @@ services:
       secrets:
         - proxy_ca
     environment:
+      VECTORDB_HOST: rag-db # TODO decouple it
+      VECTORDB_PORT: 8000   # TODO decouple it
       AI_AGENT_INFERENCE_CONFIG: /config/inference.nvidia.json
       <<: *proxy-vars
     deploy:

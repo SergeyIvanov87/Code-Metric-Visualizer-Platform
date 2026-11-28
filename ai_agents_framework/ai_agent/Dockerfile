@@ -20,7 +20,7 @@ ENV PYTHONNOUSERSITE=1
 
 RUN --mount=type=secret,id=proxy_ca,mode=0444 <<EOF
     set -e
-    /usr/local/bin/with-proxy-ca.sh pip install --break-system-packages chromadb langchain-chroma langchain-huggingface langchain-text-splitters tiktoken sentence-transformers
+    /usr/local/bin/with-proxy-ca.sh pip install --break-system-packages chromadb langchain-huggingface langchain-text-splitters tiktoken sentence-transformers
 EOF
 
 RUN <<EOF

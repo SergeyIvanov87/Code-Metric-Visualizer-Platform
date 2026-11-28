@@ -27,13 +27,13 @@ services:
     logging:
       driver: "json-file"
 
-  rag-agent:
+  non-agent-rag:
     extends:
       file: ./ai_agent/compose-default.prod.yaml
       service: ai_agent
     depends_on:
       - syslog-ng
-    hostname: rag-agent
+    hostname: non-agent-rag
     logging:
       driver: syslog
       options:
@@ -43,6 +43,42 @@ services:
       - api.pmccabe_collector.network
     volumes:
       - api.pmccabe_collector.restapi.org:/api
+
+  rag-db:
+    extends:
+      file: ./RAG/compose.yaml
+      service: rag-db
+    depends_on:
+      - syslog-ng
+    hostname: rag-db
+    logging:
+      driver: syslog
+      options:
+        syslog-address: "tcp://localhost:1601"
+        tag: "{{.Name}}"
+    ports:
+      - 8000:8000
+    volumes:
+      - api.pmccabe_collector.project.ai-agents-framework.rag-vectordb-data:/mnt
+    networks:
+      - api.pmccabe_collector.network
+
+  rag-doc-storage-dispatcher:
+    extends:
+      file: ./docs_dispatcher/compose-default.prod.yaml
+      service: docs_dispatcher
+    depends_on:
+      - syslog-ng
+    hostname: rag-doc-storage-dispatcher
+    logging:
+      driver: syslog
+      options:
+        syslog-address: "tcp://localhost:1601"
+        tag: "{{.Name}}"
+    volumes:
+      - api.pmccabe_collector.restapi.org:/api
+    networks:
+      - api.pmccabe_collector.network
 
   file-uploader:
     build:
@@ -60,6 +96,23 @@ services:
     volumes:
       - api.pmccabe_collector.restapi.org:/api
       - file-uploads:/uploads
+
+  ai-chat-agent:
+    extends:
+      file: ./ai_chat_agent/compose-default.prod.yaml
+      service: ai_chat_agent
+    depends_on:
+      - syslog-ng
+    hostname: ai-chat-agent
+    logging:
+      driver: syslog
+      options:
+        syslog-address: "tcp://localhost:1601"
+        tag: "{{.Name}}"
+    networks:
+      - api.pmccabe_collector.network
+    volumes:
+      - api.pmccabe_collector.restapi.org:/api
 
   rest-api:
     build:
@@ -146,41 +199,7 @@ services:
     networks:
       - api.pmccabe_collector.network
 
-  rag-db:
-    extends:
-      file: ./RAG/compose.yaml
-      service: rag-db
-    depends_on:
-      - syslog-ng
-    hostname: rag-db
-    logging:
-      driver: syslog
-      options:
-        syslog-address: "tcp://localhost:1601"
-        tag: "{{.Name}}"
-    ports:
-      - 8000:8000
-    volumes:
-      - api.pmccabe_collector.project.ai-agents-framework.rag-vectordb-data:/mnt
-    networks:
-      - api.pmccabe_collector.network
 
-  rag-doc-storage-dispatcher:
-    extends:
-      file: ./docs_dispatcher/compose-default.prod.yaml
-      service: docs_dispatcher
-    depends_on:
-      - syslog-ng
-    hostname: rag-doc-storage-dispatcher
-    logging:
-      driver: syslog
-      options:
-        syslog-address: "tcp://localhost:1601"
-        tag: "{{.Name}}"
-    volumes:
-      - api.pmccabe_collector.restapi.org:/api
-    networks:
-      - api.pmccabe_collector.network
 
 
 networks:

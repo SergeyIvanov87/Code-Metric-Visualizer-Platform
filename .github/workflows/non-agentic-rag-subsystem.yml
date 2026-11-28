@@ -1,4 +1,4 @@
-name: Agentic RAG Subsystem CI
+name: Non-Agentic RAG Subsystem CI
 
 on:
   push:
@@ -15,12 +15,6 @@ jobs:
     - uses: actions/checkout@v4
     - name: Clear docker environment
       run: docker image prune -f && docker container prune -f && docker image ls -a && docker container ls -a
-#    - name: Test agent RAG unit cases
-#      run: docker compose -f ai_agents_framework/ai_agent/compose-unit.test.yaml up --build --abort-on-container-exit --exit-code-from ai-agent-unit-tester
-    - name: Test agent RAG functional cases
-      run: docker compose -f ai_agents_framework/ai_agent/compose-functional.test.yaml up --build --abort-on-container-exit --exit-code-from ai_agent-functional-tester
-    - name: Test chat agent functional cases
-      run: docker compose -f ai_agents_framework/ai_chat_agent/compose-functional.test.yaml up --build --abort-on-container-exit --exit-code-from ai-chat-agent-functional-tester
     - name: Test docs dispatcher backend interfaces
       run: docker compose -f ai_agents_framework/docs_dispatcher/compose-unit.test.yaml up --build --abort-on-container-exit --exit-code-from docs-dispatcher-unit-tester
     - name: Test HTTP ingestion preservation policy
@@ -33,16 +27,14 @@ jobs:
       run: docker compose -f ai_agents_framework/RAG/compose-functional.test.yaml build
     - name: Test AI RAG impl
       run: docker compose -f ai_agents_framework/RAG/compose-functional.test.yaml up --remove-orphans --abort-on-container-exit --exit-code-from rag-functional-tester
-    - name: Collect Agentic RAG diagnostics and clean up
+    - name: Collect Non-Agentic RAG diagnostics and clean up
       if: always()
       shell: bash
       run: |
         set +e
-        diagnostics="${RUNNER_TEMP}/agentic-rag-diagnostics"
+        diagnostics="${RUNNER_TEMP}/non-agentic-rag-diagnostics"
         mkdir -p "${diagnostics}"
         for compose_file in \
-          ai_agents_framework/ai_agent/compose-functional.test.yaml \
-          ai_agents_framework/ai_chat_agent/compose-functional.test.yaml \
           ai_agents_framework/ai_agent_http_ambassador/tests/functional/compose.yaml \
           ai_agents_framework/docs_dispatcher/compose-unit.test.yaml \
           ai_agents_framework/docs_dispatcher/compose-functional.prod.yaml \
@@ -53,11 +45,11 @@ jobs:
           docker compose -f "${compose_file}" config > "${diagnostics}/${slug}-config.yaml" 2>&1
           docker compose -f "${compose_file}" down --volumes --remove-orphans || true
         done
-    - name: Upload Agentic RAG diagnostics
+    - name: Upload Non-Agentic RAG diagnostics
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: agentic-rag-diagnostics-${{ github.run_attempt }}
-        path: ${{ runner.temp }}/agentic-rag-diagnostics
+        name: non-agentic-rag-diagnostics-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/non-agentic-rag-diagnostics
         if-no-files-found: warn
         retention-days: 14

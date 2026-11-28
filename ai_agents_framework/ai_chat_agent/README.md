@@ -5,7 +5,7 @@ live in this service. `AI_AGENT_INFERENCE_CONFIG` selects an inference JSON
 profile. GPU profiles require a matching llama.cpp build and reject unavailable
 hardware rather than falling back to CPU.
 
-`API/deps/rag-subsystem` mirrors all six business schemas from `../ai_agent/API`,
+`API/deps/ai_agent` mirrors all six business schemas from `../ai_agent/API`,
 including the separate URI (`rag_add`) and inline-data (`rag_add_data`) APIs.
 Refresh these copies whenever the provider contracts change.
 
