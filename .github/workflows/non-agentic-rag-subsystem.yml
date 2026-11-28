@@ -7,7 +7,7 @@ on:
     branches: [ "main" ]
 
 jobs:
-  build_and_test_agentic_rag_subsystems:
+  build_and_test_non_agentic_rag_subsystems:
     runs-on: ubuntu-latest
     timeout-minutes: 60
 

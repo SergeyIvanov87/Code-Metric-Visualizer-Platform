@@ -21,8 +21,12 @@ services:
     volumes:
       - api.pmccabe_collector.restapi.org.ai-agent.tests:/api
     depends_on:
-       - ai_agent
-       - test_pseudo_fs
+      ai_agent:
+        condition: service_started
+      test_pseudo_fs:
+        condition: service_started
+      test-rag-db:
+        condition: service_healthy
 
 volumes:
   api.pmccabe_collector.restapi.org.ai-agent.tests:

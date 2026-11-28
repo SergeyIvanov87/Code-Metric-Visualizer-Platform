@@ -12,6 +12,12 @@ services:
     environment:
       - CHROMA_PORT=18000
     hostname: test-rag-db
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:18000/api/v2/heartbeat"]
+      interval: 1s
+      timeout: 2s
+      retries: 60
+      start_period: 5s
     volumes:
       - api.pmccabe_collector.project.ai-agents-framework.rag-vectordb-data.test:/mnt
 

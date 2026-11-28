@@ -151,6 +151,8 @@ services:
     hostname: test-rag-db
     volumes:
       - api.pmccabe_collector.project.ai-agents-framework.rag-vectordb-data.test:/mnt
+    networks:
+      - api.pmccabe_collector.network
 
   file-uploader:
     extends:
@@ -177,6 +179,8 @@ services:
       ai_agent:
         condition: service_started
       test_pseudo_fs:
+      test-rag-db:
+        condition: service_healthy
     environment:
       - EXIT_ONCE_DONE=false
     logging:
