@@ -51,7 +51,7 @@ Start with [wrappers](../ai_agents_framework/ai_agent/sources/fs_api_wrappers.py
 
 [Reconciliation](../ai_agents_framework/ai_agent/sources/rag_sync.py) maps dispatcher chunk records to Chroma IDs and metadata. Keep stale-ID deletion after successful source enumeration, including all pages. Focused tests exercise fake collections; service tests are still needed for live storage integration.
 
-[Inference configuration](../ai_agents_framework/ai_agent/sources/inference_config.py) and [runtime documentation](../ai_agents_framework/ai_agent/README.md) cover CPU, NVIDIA and Intel Vulkan. Agent-only GPU Compose files require an accessible vector store and dispatcher setup. Model downloads, hardware access and per-replica memory budgets are deployment prerequisites, not assumptions for unit tests.
+[Inference configuration](../ai_agents_framework/ai_chat_agent/sources/inference_config.py) and [runtime documentation](../ai_agents_framework/ai_chat_agent/README.md) cover CPU, NVIDIA and Intel Vulkan. Chat production hardware Compose profiles are not yet implemented; the existing RAG NVIDIA/Vulkan Compose profiles retain their deployment settings. Model downloads, hardware access and per-replica memory budgets are deployment prerequisites, not assumptions for unit tests.
 
 ## Test matrix
 
@@ -75,7 +75,7 @@ tester before execution.
 | RRD | `rrd_analytic/compose-functional.test.yaml` | `rrd-functional-tester` |
 | REST | `rest_api/compose-functional.test.yaml` | `rest-api-functional-service-tester` |
 | Broker | `service_broker/compose-functional.test.yaml` | `service-broker-functional-tester` |
-| Agent RAG deletion and API wrappers | `ai_agents_framework/ai_agent/compose-unit.test.yaml` | `ai-agent-unit-tester` |
+| Agent RAG deletion and API wrappers | `ai_agents_framework/ai_agent/compose-functional.test.yaml` | `ai_agent-functional-tester` |
 | Dispatcher interfaces | `ai_agents_framework/docs_dispatcher/compose-unit.test.yaml` | `docs-dispatcher-unit-tester` |
 | Dispatcher | `ai_agents_framework/docs_dispatcher/compose-functional.prod.yaml` | `docs-dispatcher-functional-tester` |
 | Vector store | `ai_agents_framework/RAG/compose-functional.test.yaml` | `rag-functional-tester` |
@@ -97,7 +97,7 @@ For image-only changes, inspect Dockerfile `COPY` sources and Compose `build.con
 
 - [Main Docker CI](../.github/workflows/docker-image.yml): common lifecycle, service functional, combined and use-case tests.
 - [Agentic RAG CI](../.github/workflows/agentic-rag-subsystem.yml): dispatcher/vector-store builds and tests.
-- GPU agent image builds: independent [NVIDIA](../.github/workflows/ai-agent-nvidia-image.yml) and [Vulkan](../.github/workflows/ai-agent-vulkan-image.yml) workflows compile production/development images in parallel, with cached builds and manual dispatch. These checks do not validate GPU runtime behavior.
+- GPU chat-agent image builds: independent [NVIDIA](../.github/workflows/ai-chat-agent-nvidia-image.yml) and [Vulkan](../.github/workflows/ai-chat-agent-vulkan-image.yml) workflows compile production/development images in parallel, with cached builds and manual dispatch. These checks do not validate GPU runtime behavior.
 - [Streaming pipeline CI](../.github/workflows/streaming-test-aggregator.yml): detached launch, aggregator status, final checks, diagnostic export.
 - [Streaming integration CI](../.github/workflows/streaming-test-aggregator-integration.yml).
 - [Agentic RAG HTTP streaming CI](../.github/workflows/agentic-rag-http-streaming-test-aggregator-integration.yml): builds all stack, logger, and aggregator images before launching and testing the discovered HTTP topology.

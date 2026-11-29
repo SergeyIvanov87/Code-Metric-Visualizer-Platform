@@ -7,8 +7,7 @@ RUN <<EOF
     apt-get install -y --no-install-recommends coreutils python3 python3-pip python3-pytest python-is-python3 dos2unix inotify-tools bash
 EOF
 
-#RUN pipx install --include-deps --global -v chromadb-client
-RUN python -m pip install --break-system-packages -U chromadb-client sentence_transformers
+RUN python -m pip install --break-system-packages -U chromadb-client numpy
 
 
 ARG UID=1599

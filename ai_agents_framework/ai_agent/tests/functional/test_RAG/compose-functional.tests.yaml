@@ -1,0 +1,25 @@
+include:
+  - ../../../../../common/proxy_setup_image_helpers/compose-proxy-trust.yaml
+
+services:
+  test-rag-db:
+    extends:
+      file: ../../../../../common/proxy_setup_image_helpers/compose-proxy-args.yaml
+      service: proxy-base
+    build:
+      context: ../../../../../
+      dockerfile: ./ai_agents_framework/RAG/Dockerfile
+    environment:
+      - CHROMA_PORT=18000
+    hostname: test-rag-db
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:18000/api/v2/heartbeat"]
+      interval: 1s
+      timeout: 2s
+      retries: 60
+      start_period: 5s
+    volumes:
+      - api.pmccabe_collector.project.ai-agents-framework.rag-vectordb-data.test:/mnt
+
+volumes:
+  api.pmccabe_collector.project.ai-agents-framework.rag-vectordb-data.test:

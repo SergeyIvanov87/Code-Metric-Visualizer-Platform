@@ -1,5 +1,6 @@
 #!/usr/bin/python
 
+import hashlib
 import numpy
 import os
 import pathlib
@@ -10,11 +11,21 @@ import time
 
 # Python
 import chromadb
-from chromadb.utils.embedding_functions import SentenceTransformerEmbeddingFunction
 
 
 from pathlib import Path
 from settings import Settings
+
+
+def deterministic_embeddings(texts):
+    """Create stable vectors without loading a machine-learning model."""
+    return [
+        [
+            (byte - 127.5) / 127.5
+            for byte in hashlib.sha256(text.encode("utf-8")).digest()
+        ]
+        for text in texts
+    ]
 
 
 class RAGSettings(Settings):
@@ -24,9 +35,7 @@ class RAGSettings(Settings):
         rag_uri = os.getenv("RAG_URI", "")
         self.rag_host, self.rag_port = rag_uri.split(":")
 
-        self.sentence_transformer_ef = SentenceTransformerEmbeddingFunction(
-            model_name="all-MiniLM-L6-v2", device="cpu", normalize_embeddings=False
-        )
+        self.embedding_function = deterministic_embeddings
 
 
 global_settings = RAGSettings()
@@ -74,7 +83,7 @@ def test_documents_collections(docfile):
     with open(docfile) as f:
         docfile_content = f.read()
 
-    single_doc_embeddings = global_settings.sentence_transformer_ef([docfile_content])
+    single_doc_embeddings = global_settings.embedding_function([docfile_content])
     collection.add(
         ids=[str(test_documents_collections_count)],
         documents=[docfile_content],
@@ -131,7 +140,7 @@ class TestChunks:
         metadatas = []
         document_chunks_ids = []
         for chunk in docfile_content:
-            single_chunk_embed.extend(global_settings.sentence_transformer_ef([chunk]))
+            single_chunk_embed.extend(global_settings.embedding_function([chunk]))
             metadatas.append({"source": str(docfile), "chunk": unique_ids})
             document_chunks_ids.append(str(unique_ids))
             unique_ids += 1
