@@ -1,0 +1,19 @@
+{
+    "ParallelBySession": true,
+    "Content-Type": "application/json",
+    "Method": "GET",
+    "Query": "api.pmccabe_collector.restapi.org/ai_agent/rag/search_id/v1",
+    "Params": {
+        "search": "",
+        "score_min": "0.0",
+        "score_max": "1.0",
+        "count": "5",
+        "collection_use_regex": ".*",
+        "collection_avoid_regex": ""
+    },
+    "Description": {
+        "header": "Search RAG collections for chunk IDs",
+        "body": "Embeds search once and queries matching ChromaDB collections directly. score_min and score_max are inclusive Chroma distance bounds. count limits the total results across all collections. collection_use_regex selects collection names and collection_avoid_regex excludes matching names. The defaults search all collections.",
+        "footer": "Returns the collection, chunk ID, and score for each match in ascending distance order."
+    }
+}
