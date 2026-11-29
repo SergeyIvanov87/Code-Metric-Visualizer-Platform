@@ -474,9 +474,8 @@ def execute_read_ids(query: APIQueryInterruptible,
     timeout_elapsed,
     ids: list[str]
 ) -> dict[str, str]:
-    # TODO not optimal version
-    # implement a bulk request
     docs_content = {}
+    parallel_timeouts = []
     for id in ids:
         session_id_per_doc_id = f"{session_id}_{id}"
         exec_args = " ".join(
@@ -490,7 +489,10 @@ def execute_read_ids(query: APIQueryInterruptible,
             raise RuntimeError(
                 f"Cannot execute execute_read_ids using the rag_doc_dispatcher, status: {status}, elapsed timeout: {timeout_elapsed}, session: {session_id_per_doc_id}, requested id: {id}"
             )
+        parallel_timeouts.append(timeout_elapsed)
 
+    for id, timeout_elapsed in zip(ids, parallel_timeouts):
+        session_id_per_doc_id = f"{session_id}_{id}"
         status, result, timeout_elapsed = query.wait_result(
             timeout_elapsed, session_id_per_doc_id, 0.1, timeout_elapsed / 0.1, False
         )

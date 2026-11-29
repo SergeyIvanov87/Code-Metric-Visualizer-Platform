@@ -43,5 +43,6 @@ def test_all_rag_command_parsers_use_raising_parser():
         "rag_bulk_add.py",
         "rag_delete.py",
         "rag_get_docs.py",
+        "rag_search.py",
         "rag_sync.py",
     ]

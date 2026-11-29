@@ -65,5 +65,22 @@
         "402"
       ]
     }
+  },
+  "rag_search_seed_embedding": {
+    "query": {
+      "doc_data": "c2VhcmNoIHRleHQgd2l0aCBzcGFjZXM=",
+      "-doc_type": "txt",
+      "-metadata": "search fixture",
+      "-timeout": "20",
+      "-filename": "search.txt"
+    },
+    "answer": {
+      "error_code": 0,
+      "error_msg": "success",
+      "doc_id": 501,
+      "chunk_ids": [
+        "502"
+      ]
+    }
   }
 }

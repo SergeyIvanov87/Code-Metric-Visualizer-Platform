@@ -74,5 +74,26 @@
       "error_msg": "success",
       "unique_id": 401
     }
-  }
+  },
+  "rag_search_seed_embedding": [
+    {
+      "query_sent": {
+        "doc_data": "c2VhcmNoIHRleHQgd2l0aCBzcGFjZXM=",
+        "-doc_type": "base64,txt,document",
+        "-metadata": "search fixture",
+        "-filename": "search.txt"
+      },
+      "query_received": {
+        "doc_data": "c2VhcmNoIHRleHQgd2l0aCBzcGFjZXM=",
+        "-doc_type": "base64,txt,document",
+        "-metadata": "search fixture",
+        "-filename": "search.txt"
+      },
+      "answer": {
+        "error_code": 0,
+        "error_msg": "success",
+        "unique_id": 501
+      }
+    }
+  ]
 }

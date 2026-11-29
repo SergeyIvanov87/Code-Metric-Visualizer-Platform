@@ -231,5 +231,22 @@
         "unique_id": 402
       }
     }
+  ],
+  "rag_search_seed_embedding": [
+    {
+      "query_sent": {
+        "-doc_id": "501",
+        "-metadata": "search fixture_0"
+      },
+      "query_received": {
+        "-doc_id": "501",
+        "-metadata": "search fixture_0"
+      },
+      "answer": {
+        "error_code": 0,
+        "error_msg": "success",
+        "unique_id": 502
+      }
+    }
   ]
 }

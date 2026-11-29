@@ -222,7 +222,7 @@ def make_streaming_directory_events(script, desired_file_ext=""):
         *api_fs_exec_utils.generate_api_node_env_init(), "",
         *api_fs_exec_utils.generate_read_api_fs_args(), "",
         'exec "${WORK_DIR}/mock_utils/deferred_query_launcher.py" --api-directory "${API_NODE}/POST" '
-        '--processor "${WORK_DIR}/mock_exec/streaming_directory_events_processor.py" --executor "${WORK_DIR}/mock_utils/deferred_query_executor.py" -- "${OVERRIDEN_CMD_ARGS[@]}"',
+        '--processor "${WORK_DIR}/mock_exec/streaming_directory_events.py" --executor "${WORK_DIR}/mock_utils/deferred_query_executor.py" -- "${OVERRIDEN_CMD_ARGS[@]}"',
     )
     script.writelines(line + "\n" for line in body)
 
