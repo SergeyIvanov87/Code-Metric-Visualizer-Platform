@@ -1,11 +1,4 @@
-from pathlib import Path
-import sys
-
 import pytest
-
-
-SOURCES_DIR = Path(__file__).resolve().parents[1] / "sources"
-sys.path.insert(0, str(SOURCES_DIR))
 
 from rag_search import parse_parameters, search_chroma
 
@@ -96,7 +89,7 @@ def test_search_filters_collections_range_and_global_count():
         ]
     )
 
-    result = search_chroma(client, embedder, store, parameters)
+    result = search_chroma(client, embedder, store.get_many, parameters)
 
     assert result["collections"] == ["alpha", "beta"]
     assert result["count"] == 2
@@ -135,7 +128,7 @@ def test_search_expands_when_score_min_excludes_nearest_results():
     result = search_chroma(
         FakeClient({"all": collection}),
         FakeEmbedder(),
-        FakeDocumentStore(),
+        FakeDocumentStore().get_many,
         parameters,
     )
 

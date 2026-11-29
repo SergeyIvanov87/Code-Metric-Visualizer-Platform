@@ -1,6 +1,5 @@
 #!/usr/bin/env python
 
-import argparse
 import json
 import math
 import re
@@ -9,10 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import chromadb
-
-from docs_retriever import DocumentStore
-from embedding_model import get_embedding_model
+from cli_argument_parser import RaisingArgumentParser
 
 
 @dataclass(frozen=True)
@@ -132,7 +128,7 @@ def _query_collection(
 def search_chroma(
     chroma_client,
     query_embedder,
-    document_store,
+    read_contents,
     parameters: SearchParameters,
 ) -> dict[str, Any]:
     """Search selected Chroma collections and return globally ranked chunks."""
@@ -166,7 +162,7 @@ def search_chroma(
     candidates.sort(key=lambda item: (item[0], item[1], item[2]))
     candidates = candidates[: parameters.count]
     record_ids = [record_id for _, _, record_id in candidates]
-    contents = document_store.get_many(record_ids) if record_ids else {}
+    contents = read_contents(record_ids) if record_ids else {}
     documents = [
         {
             "collection": collection_name,
@@ -191,27 +187,51 @@ def main(
     db_host: str,
     db_port: int,
     parameters: SearchParameters,
+    outer_session_id: str = "rag_search",
 ) -> dict[str, Any]:
+    import chromadb
+
+    from embedding_model import get_embedding_model
+    from fs_api_wrappers import (
+        create_api_query_interruptible,
+        execute_read_ids,
+        generate_inner_session_id,
+        get_normalized_api_queries,
+    )
+
+    normalized_api_queries = get_normalized_api_queries(
+        shared_api_dir,
+        main_service_name,
+        {"read_id": re.compile(r".*ai_agent_rag_dispatcher_read_id.*")},
+    )
+    session_id = generate_inner_session_id(outer_session_id, "rag_search_read_id")
+    read_query = create_api_query_interruptible(
+        shared_api_dir, normalized_api_queries["read_id"], session_id
+    )
+
+    def read_contents(ids: list[str]) -> dict[str, str]:
+        return execute_read_ids(
+            read_query, session_id, timeout_elapsed=10 * len(ids), ids=ids
+        )
+
     chroma_client = chromadb.HttpClient(host=db_host, port=db_port)
     query_embedder = get_embedding_model()
-    document_store = DocumentStore(shared_api_dir, main_service_name)
-    return search_chroma(
-        chroma_client, query_embedder, document_store, parameters
-    )
+    return search_chroma(chroma_client, query_embedder, read_contents, parameters)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(prog="Search RAG directly")
+    parser = RaisingArgumentParser(prog="Search RAG directly")
     parser.add_argument("-db_host", "--db_host", required=True)
     parser.add_argument("-db_port", "--db_port", required=True, type=int)
-    parser.add_argument("-session_id", "--session_id")
+    parser.add_argument("-session_id", "--session_id", default="rag_search")
     parser.add_argument("shared_api_dir", type=Path)
     parser.add_argument("main_service_name")
     parser.add_argument("parameters", nargs="*")
-    args = parser.parse_args()
+
 
     exit_code = 0
     try:
+        args = parser.parse_args()
         parsed_parameters = parse_parameters(args.parameters)
         result = main(
             args.shared_api_dir,
@@ -219,6 +239,7 @@ if __name__ == "__main__":
             args.db_host,
             args.db_port,
             parsed_parameters,
+            args.session_id,
         )
     except Exception as error:
         exit_code = 1

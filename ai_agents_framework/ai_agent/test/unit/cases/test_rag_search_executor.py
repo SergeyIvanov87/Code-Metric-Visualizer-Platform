@@ -1,20 +1,10 @@
-import importlib.util
 import io
 import json
 import os
-from pathlib import Path
 import subprocess
-import sys
 
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "common/modules"))
-spec = importlib.util.spec_from_file_location(
-    "generator",
-    ROOT / "ai_agents_framework/ai_agent/sources/api_generator.py",
-)
-generator = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(generator)
+import api_generator as generator
 
 
 def test_generated_search_executor_preserves_spaces_and_empty_avoid_regex(
