@@ -52,9 +52,11 @@ def _assert_answer(result, expected, session_id):
     assert result == expected, f"unexpected result for SESSION_ID={session_id}"
 
 
-def _check_api(name, query, pipes):
+def _check_api(name, query, pipes, cases=None):
     print(f"{get_timestamp()}\tinitiate test query: {query['Query']}")
-    for session_id, test_case in _load_cases(name).items():
+    if cases is None:
+        cases = _load_cases(name)
+    for session_id, test_case in cases.items():
         timeout = int(test_case["query"].get("-timeout", 20))
         api_query = APIQueryInterruptible(pipes)
         status, timeout = api_query.execute(
@@ -62,6 +64,10 @@ def _check_api(name, query, pipes):
         )
         assert status, f"query execution timed out for session {session_id}"
         result = _wait(api_query, timeout, session_id)
+        if name == "rag_search":
+            for document in result.get("documents", []):
+                # Chroma calculates squared L2 distances in float32.
+                document["score"] = round(document["score"], 6)
         _assert_answer(result, test_case["answer"], session_id)
 
 
@@ -98,22 +104,74 @@ def check_rag_get_docs_api(query, pipes):
 def check_rag_sync_api(query, pipes):
     _check_api("rag_sync", query, pipes)
 
-@pytest.fixture()
-def clear_rag_db():
-    global global_settings
-    global RAG_DB_HOST
-    global RAG_DB_PORT
-    collection = quote(global_settings.domain_name_api_entry, safe="")
+def _chroma_collections(path="", method="GET", payload=None):
     url = (
         f"http://{RAG_DB_HOST}:{RAG_DB_PORT}/api/v2/tenants/default_tenant/"
-        f"databases/default_database/collections/{collection}"
+        f"databases/default_database/collections{path}"
     )
+    data = json.dumps(payload).encode() if payload is not None else None
+    request = Request(
+        url, data=data, headers={"Content-Type": "application/json"}, method=method
+    )
+    with urlopen(request, timeout=10) as response:
+        body = response.read()
+    return json.loads(body) if body else None
+
+
+def _delete_collection(name):
     try:
-        with urlopen(Request(url, method="DELETE"), timeout=10):
-            pass
+        _chroma_collections(f"/{quote(name, safe='')}", "DELETE")
     except HTTPError as error:
         if error.code != 404:
             raise
+
+
+def check_rag_search_api(query, pipes):
+    seed_session = "rag_search_seed_embedding"
+    seed_query = dict(testdata)["rag_add_data"]
+    seed_pipes = compose_api_queries_pipe_names(global_settings.api_dir, seed_query)
+    _check_api(
+        "rag_add_data", seed_query, seed_pipes,
+        {seed_session: _load_cases("rag_add_data")[seed_session]},
+    )
+    service_collection = quote(global_settings.domain_name_api_entry, safe="")
+    collection_id = _chroma_collections(f"/{service_collection}")["id"]
+    document = _chroma_collections(
+        f"/{collection_id}/get", "POST", {"ids": ["502"], "include": ["embeddings"]}
+    )
+    embedding = document["embeddings"][0]
+
+    # Offset one coordinate of an actual agent embedding to get known distances.
+    fixtures = {
+        "search-alpha": [("601", 0.125), ("602", 0.5), ("605", 0.75)],
+        "search-beta": [("603", 0.25)],
+        "search-archive": [("604", 0.25)],
+    }
+    try:
+        for name, records in fixtures.items():
+            _delete_collection(name)
+            collection_id = _chroma_collections(
+                method="POST", payload={"name": name}
+            )["id"]
+            _chroma_collections(
+                f"/{collection_id}/add",
+                "POST",
+                {
+                    "ids": [record_id for record_id, _ in records],
+                    "embeddings": [
+                        [embedding[0] + offset, *embedding[1:]] for _, offset in records
+                    ],
+                },
+            )
+        _check_api("rag_search", query, pipes)
+    finally:
+        for name in fixtures:
+            _delete_collection(name)
+
+
+@pytest.fixture()
+def clear_rag_db():
+    _delete_collection(global_settings.domain_name_api_entry)
 
 
 @pytest.mark.parametrize("name,query", testdata)
@@ -134,6 +192,8 @@ def test_filesystem_api_nodes(name, query, clear_rag_db):
         check_rag_delete_api(query, pipes)
     elif name == "rag_get_docs":
         check_rag_get_docs_api(query, pipes)
+    elif name == "rag_search":
+        check_rag_search_api(query, pipes)
     elif name == "rag_sync":
         check_rag_sync_api(query, pipes)
     else:

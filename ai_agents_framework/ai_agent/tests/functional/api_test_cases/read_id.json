@@ -4,5 +4,36 @@
       "id": "301"
     },
     "answer": "hello"
-  }
+  },
+  "rag_search_ranks_across_filtered_collections": [
+    {
+      "query_sent": {
+        "id": "603"
+      },
+      "query_received": {
+        "id": "603"
+      },
+      "answer": "chunk 603"
+    },
+    {
+      "query_sent": {
+        "id": "602"
+      },
+      "query_received": {
+        "id": "602"
+      },
+      "answer": "chunk 602"
+    }
+  ],
+  "rag_search_expands_past_nearer_out_of_range_results": [
+    {
+      "query_sent": {
+        "id": "602"
+      },
+      "query_received": {
+        "id": "602"
+      },
+      "answer": "chunk 602"
+    }
+  ]
 }

@@ -31,11 +31,13 @@ source ${UTILS}/shell_utils/init_utils.sh
 API_MANAGEMENT_PID=0
 declare -A SERVICE_WATCH_PIDS
 termination_handler(){
+    local status=$1
     rm -f ${README_FILE_PATH}
     gracefull_shutdown SERVICE_WATCH_PIDS ${API_MANAGEMENT_PID}
-    exit 0
+    exit "$status"
 }
-trap "termination_handler" SIGHUP SIGQUIT SIGABRT SIGKILL SIGALRM SIGTERM EXIT
+trap 'termination_handler "$?"' EXIT
+trap 'exit 1' SIGHUP SIGQUIT SIGABRT SIGALRM SIGTERM
 
 echo "Generate Mock API"
 # Own command API, as we must not launch own command services from service_broker
@@ -81,7 +83,9 @@ fi
 
 echo "Run tests:"
 RET=0
-cp -r ${WORK_DIR}/rag_data /api/api.pmccabe_collector.restapi.org/
+fixture_root="${SHARED_API_DIR}/${MAIN_SERVICE_NAME}"
+cp -r "${WORK_DIR}/rag_data" "$fixture_root/" || exit 1
+chmod -R g+rX "$fixture_root/rag_data" || exit 1
 for s in ${WORK_DIR}/test_*.py; do
     pytest -svv ${s}
     VAL=$?

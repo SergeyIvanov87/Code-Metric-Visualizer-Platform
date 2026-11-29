@@ -1,0 +1,135 @@
+{
+  "rag_search_rejects_empty_search": {
+    "query": {
+      "search": " "
+    },
+    "answer": {
+      "error_code": 1,
+      "error_msg": "Couldn't search RAG documents, error: search must not be empty",
+      "collections": [],
+      "count": 0,
+      "documents": []
+    }
+  },
+  "rag_search_rejects_inverted_distance_range": {
+    "query": {
+      "search": "search text with spaces",
+      "score_min": "0.8",
+      "score_max": "0.2"
+    },
+    "answer": {
+      "error_code": 1,
+      "error_msg": "Couldn't search RAG documents, error: score_min must not be greater than score_max",
+      "collections": [],
+      "count": 0,
+      "documents": []
+    }
+  },
+  "rag_search_rejects_zero_count": {
+    "query": {
+      "search": "search text with spaces",
+      "count": "0"
+    },
+    "answer": {
+      "error_code": 1,
+      "error_msg": "Couldn't search RAG documents, error: count must be greater than zero",
+      "collections": [],
+      "count": 0,
+      "documents": []
+    }
+  },
+  "rag_search_rejects_invalid_collection_regex": {
+    "query": {
+      "search": "search text with spaces",
+      "collection_use_regex": "["
+    },
+    "answer": {
+      "error_code": 1,
+      "error_msg": "Couldn't search RAG documents, error: invalid collection regex: unterminated character set at position 0",
+      "collections": [],
+      "count": 0,
+      "documents": []
+    }
+  },
+  "rag_search_ranks_across_filtered_collections": {
+    "query": {
+      "search": "search text with spaces",
+      "score_min": "0.03",
+      "score_max": "0.5626",
+      "count": "2",
+      "collection_use_regex": "(?x)^search- (alpha|beta|archive)$",
+      "collection_avoid_regex": "archive"
+    },
+    "answer": {
+      "error_code": 0,
+      "error_msg": "success",
+      "collections": [
+        "search-alpha",
+        "search-beta"
+      ],
+      "count": 2,
+      "documents": [
+        {
+          "collection": "search-beta",
+          "id": "603",
+          "score": 0.0625,
+          "content": "chunk 603"
+        },
+        {
+          "collection": "search-alpha",
+          "id": "602",
+          "score": 0.25,
+          "content": "chunk 602"
+        }
+      ]
+    }
+  },
+  "rag_search_expands_past_nearer_out_of_range_results": {
+    "query": {
+      "search": "search text with spaces",
+      "score_min": "0.2",
+      "score_max": "0.3",
+      "count": "1",
+      "collection_use_regex": "^search-",
+      "collection_avoid_regex": ""
+    },
+    "answer": {
+      "error_code": 0,
+      "error_msg": "success",
+      "collections": [
+        "search-alpha",
+        "search-archive",
+        "search-beta"
+      ],
+      "count": 1,
+      "documents": [
+        {
+          "collection": "search-alpha",
+          "id": "602",
+          "score": 0.25,
+          "content": "chunk 602"
+        }
+      ]
+    }
+  },
+  "rag_search_returns_no_results_outside_distance_range": {
+    "query": {
+      "search": "search text with spaces",
+      "score_min": "0.3",
+      "score_max": "0.5",
+      "count": "1",
+      "collection_use_regex": "^search-"
+    },
+    "answer": {
+      "error_code": 0,
+      "error_msg": "success",
+      "collections": [
+        "search-alpha",
+        "search-archive",
+        "search-beta"
+      ],
+      "count": 0,
+      "documents": []
+    }
+  }
+}
