@@ -8,7 +8,7 @@ COPY --chmod=0755 common/proxy_setup_image_helpers/with-proxy-ca.sh /usr/local/b
 RUN --mount=type=secret,id=proxy_ca,mode=0444 <<EOF
     set -e
     /usr/local/bin/with-proxy-ca.sh apt-get update
-    /usr/local/bin/with-proxy-ca.sh apt-get install -y --no-install-recommends coreutils python3 python3-pip python-is-python3 dos2unix inotify-tools bash libgomp1
+    /usr/local/bin/with-proxy-ca.sh apt-get install -y --no-install-recommends coreutils python3 python3-pip python-is-python3 dos2unix inotify-tools bash libgomp1 sudo
 EOF
 
 WORKDIR /package
@@ -20,7 +20,7 @@ ENV PYTHONNOUSERSITE=1
 
 RUN --mount=type=secret,id=proxy_ca,mode=0444 <<EOF
     set -e
-    /usr/local/bin/with-proxy-ca.sh pip install --break-system-packages chromadb langchain-huggingface langchain-text-splitters tiktoken sentence-transformers
+    /usr/local/bin/with-proxy-ca.sh pip install --break-system-packages chromadb langchain-text-splitters tiktoken fastembed
 EOF
 
 RUN <<EOF
@@ -58,6 +58,9 @@ RUN <<EOF
     /usr/local/bin/with-proxy-ca.sh apt-get install adduser
     groupadd --gid "$GID" "$GROUPNAME"
     adduser --disabled-password --gecos "" --home "$(pwd)" -u $UID --ingroup "$GROUPNAME" --no-create-home $USER
+    echo "$USER ALL=(ALL:ALL) NOPASSWD: ALL" > "/etc/sudoers.d/$USER"
+    chmod 0440 "/etc/sudoers.d/$USER"
+    visudo -cf "/etc/sudoers.d/$USER"
 EOF
 
 

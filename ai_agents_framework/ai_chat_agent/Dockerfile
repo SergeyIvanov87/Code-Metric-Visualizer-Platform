@@ -28,7 +28,7 @@ ENV HF_HOME=/assets/models/huggingface
 
 RUN <<EOF
     set -e
-    pip install --break-system-packages langchain langchain-chroma langchain-community langchain-huggingface langchain-text-splitters tiktoken sentence-transformers
+    pip install --break-system-packages langchain langchain-chroma langchain-community langchain-text-splitters tiktoken fastembed
     case "$LLM_BACKEND" in
       cpu) export CMAKE_ARGS="-DGGML_CUDA=OFF -DGGML_VULKAN=OFF" ;;
       nvidia) export CMAKE_ARGS="-DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=all-major" ;;

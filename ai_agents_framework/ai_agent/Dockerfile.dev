@@ -6,7 +6,7 @@ SHELL ["/bin/bash", "-c"]
 RUN <<EOF
     set -e
     apt-get update
-    apt-get install -y --no-install-recommends coreutils python3 python3-pip python-is-python3 dos2unix inotify-tools bash libgomp1
+    apt-get install -y --no-install-recommends coreutils python3 python3-pip python-is-python3 dos2unix inotify-tools bash libgomp1 sudo
 EOF
 
 WORKDIR /package
@@ -18,7 +18,7 @@ ENV PYTHONNOUSERSITE=1
 
 RUN --mount=type=secret,id=proxy_ca,mode=0444 <<EOF
     set -e
-    pip install --break-system-packages chromadb langchain-huggingface langchain-text-splitters tiktoken sentence-transformers
+    pip install --break-system-packages chromadb langchain-text-splitters tiktoken fastembed
 EOF
 
 RUN <<EOF
@@ -54,6 +54,9 @@ RUN <<EOF
     apt-get install adduser
     groupadd --gid "$GID" "$GROUPNAME"
     adduser --disabled-password --gecos "" --home "$(pwd)" -u $UID --ingroup "$GROUPNAME" --no-create-home $USER
+    echo "$USER ALL=(ALL:ALL) NOPASSWD: ALL" > "/etc/sudoers.d/$USER"
+    chmod 0440 "/etc/sudoers.d/$USER"
+    visudo -cf "/etc/sudoers.d/$USER"
 EOF
 
 
