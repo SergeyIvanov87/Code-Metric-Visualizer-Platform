@@ -118,7 +118,14 @@ def _query_collection(
             and parameters.score_min <= float(distance) <= parameters.score_max
         ]
 
-        if len(matches) >= parameters.count or requested >= collection_size:
+        # Chroma returns neighbors in distance order. Keep expanding past a
+        # lower cutoff, but stop once the batch reaches scores above the upper one.
+        last_distance = distances[-1] if distances else None
+        if (
+            len(matches) >= parameters.count
+            or requested >= collection_size
+            or (last_distance is not None and last_distance > parameters.score_max)
+        ):
             break
         requested = min(collection_size, max(requested + 1, requested * 2))
 
@@ -138,20 +145,22 @@ def search_chroma(
         if parameters.collection_avoid_regex
         else None
     )
-    collection_names = sorted(
-        _collection_name(collection)
+    collections = {
+        _collection_name(collection): collection
         for collection in chroma_client.list_collections()
-    )
+    }
     selected_names = [
         name
-        for name in collection_names
+        for name in sorted(collections)
         if include.search(name) and not (avoid and avoid.search(name))
     ]
 
     query_embedding = query_embedder.embed_query(parameters.search)
     candidates: list[tuple[float, str, str]] = []
     for name in selected_names:
-        collection = chroma_client.get_collection(name=name)
+        collection = collections[name]
+        if isinstance(collection, str):
+            collection = chroma_client.get_collection(name=name)
         candidates.extend(
             (score, name, record_id)
             for score, record_id in _query_collection(

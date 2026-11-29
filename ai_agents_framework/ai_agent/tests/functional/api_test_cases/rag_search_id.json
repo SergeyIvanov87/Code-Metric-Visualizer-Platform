@@ -19,6 +19,37 @@
       ]
     }
   },
+  "rag_search_id_returns_no_ids_when_the_nearest_exceeds_the_upper_cutoff": {
+    "query": {
+      "search": "search text with spaces",
+      "score_max": "0.01",
+      "count": "1",
+      "collection_use_regex": "^search-alpha$"
+    },
+    "answer": {
+      "error_code": 0,
+      "error_msg": "success",
+      "collections": ["search-alpha"],
+      "count": 0,
+      "documents": []
+    }
+  },
+  "rag_search_id_includes_a_match_exactly_at_the_upper_cutoff": {
+    "query": {
+      "search": "search text with spaces",
+      "score_max": "0",
+      "collection_use_regex": "^api[.]pmccabe_collector[.]restapi[.]org$"
+    },
+    "answer": {
+      "error_code": 0,
+      "error_msg": "success",
+      "collections": ["api.pmccabe_collector.restapi.org"],
+      "count": 1,
+      "documents": [
+        {"collection": "api.pmccabe_collector.restapi.org", "id": "502", "score": 0.0}
+      ]
+    }
+  },
   "rag_search_id_returns_no_ids_outside_distance_range": {
     "query": {
       "search": "search text with spaces",

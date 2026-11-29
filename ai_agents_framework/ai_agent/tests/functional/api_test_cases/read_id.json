@@ -35,5 +35,16 @@
       },
       "answer": "chunk 602"
     }
+  ],
+  "rag_search_keeps_matches_before_the_upper_cutoff": [
+    {
+      "query_sent": {
+        "id": "601"
+      },
+      "query_received": {
+        "id": "601"
+      },
+      "answer": "chunk 601"
+    }
   ]
 }

@@ -112,6 +112,28 @@
       ]
     }
   },
+  "rag_search_keeps_matches_before_the_upper_cutoff": {
+    "query": {
+      "search": "search text with spaces",
+      "score_max": "0.04",
+      "count": "2",
+      "collection_use_regex": "^search-alpha$"
+    },
+    "answer": {
+      "error_code": 0,
+      "error_msg": "success",
+      "collections": ["search-alpha"],
+      "count": 1,
+      "documents": [
+        {
+          "collection": "search-alpha",
+          "id": "601",
+          "score": 0.015625,
+          "content": "chunk 601"
+        }
+      ]
+    }
+  },
   "rag_search_returns_no_results_outside_distance_range": {
     "query": {
       "search": "search text with spaces",
