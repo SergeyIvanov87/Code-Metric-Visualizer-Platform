@@ -18,6 +18,7 @@ from utils import get_api_queries
 from utils import get_files
 from api_schema_utils import compose_api_queries_pipe_names
 from api_fs_query import APIQueryInterruptible
+from mock_utils.log_exchange import LOG_PATH
 
 global_settings = Settings()
 RAG_DB_HOST = os.getenv('RAG_DB_HOST', '')
@@ -64,7 +65,7 @@ def _check_api(name, query, pipes, cases=None):
         )
         assert status, f"query execution timed out for session {session_id}"
         result = _wait(api_query, timeout, session_id)
-        if name == "rag_search":
+        if name in {"rag_search", "rag_search_id"}:
             for document in result.get("documents", []):
                 # Chroma calculates squared L2 distances in float32.
                 document["score"] = round(document["score"], 6)
@@ -126,7 +127,7 @@ def _delete_collection(name):
             raise
 
 
-def check_rag_search_api(query, pipes):
+def check_rag_search_api(name, query, pipes):
     seed_session = "rag_search_seed_embedding"
     seed_query = dict(testdata)["rag_add_data"]
     seed_pipes = compose_api_queries_pipe_names(global_settings.api_dir, seed_query)
@@ -148,10 +149,10 @@ def check_rag_search_api(query, pipes):
         "search-archive": [("604", 0.25)],
     }
     try:
-        for name, records in fixtures.items():
-            _delete_collection(name)
+        for collection_name, records in fixtures.items():
+            _delete_collection(collection_name)
             collection_id = _chroma_collections(
-                method="POST", payload={"name": name}
+                method="POST", payload={"name": collection_name}
             )["id"]
             _chroma_collections(
                 f"/{collection_id}/add",
@@ -163,10 +164,18 @@ def check_rag_search_api(query, pipes):
                     ],
                 },
             )
-        _check_api("rag_search", query, pipes)
+        if name == "rag_search_id":
+            with LOG_PATH.open(encoding="utf-8") as exchanges:
+                exchanges.seek(0, os.SEEK_END)
+                _check_api(name, query, pipes)
+                for line in exchanges:
+                    for session, calls in json.loads(line).items():
+                        assert "read_id" not in calls, f"unexpected read_id in {session}"
+        else:
+            _check_api(name, query, pipes)
     finally:
-        for name in fixtures:
-            _delete_collection(name)
+        for collection_name in fixtures:
+            _delete_collection(collection_name)
 
 
 @pytest.fixture()
@@ -192,8 +201,8 @@ def test_filesystem_api_nodes(name, query, clear_rag_db):
         check_rag_delete_api(query, pipes)
     elif name == "rag_get_docs":
         check_rag_get_docs_api(query, pipes)
-    elif name == "rag_search":
-        check_rag_search_api(query, pipes)
+    elif name in {"rag_search", "rag_search_id"}:
+        check_rag_search_api(name, query, pipes)
     elif name == "rag_sync":
         check_rag_sync_api(query, pipes)
     else:

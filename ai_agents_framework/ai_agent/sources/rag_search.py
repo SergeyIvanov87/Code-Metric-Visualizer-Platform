@@ -161,17 +161,19 @@ def search_chroma(
 
     candidates.sort(key=lambda item: (item[0], item[1], item[2]))
     candidates = candidates[: parameters.count]
-    record_ids = [record_id for _, _, record_id in candidates]
-    contents = read_contents(record_ids) if record_ids else {}
     documents = [
         {
             "collection": collection_name,
             "id": record_id,
             "score": score,
-            "content": contents.get(record_id, ""),
         }
         for score, collection_name, record_id in candidates
     ]
+    if read_contents is not None and documents:
+        contents = read_contents([document["id"] for document in documents])
+        for document in documents:
+            document["content"] = contents.get(document["id"], "")
+
     return {
         "error_code": 0,
         "error_msg": "success",
@@ -181,17 +183,11 @@ def search_chroma(
     }
 
 
-def main(
+def _make_content_reader(
     shared_api_dir: Path,
     main_service_name: str,
-    db_host: str,
-    db_port: int,
-    parameters: SearchParameters,
-    outer_session_id: str = "rag_search",
-) -> dict[str, Any]:
-    import chromadb
-
-    from embedding_model import get_embedding_model
+    outer_session_id: str,
+):
     from fs_api_wrappers import (
         create_api_query_interruptible,
         execute_read_ids,
@@ -214,6 +210,28 @@ def main(
             read_query, session_id, timeout_elapsed=10 * len(ids), ids=ids
         )
 
+    return read_contents
+
+
+def main(
+    shared_api_dir: Path,
+    main_service_name: str,
+    db_host: str,
+    db_port: int,
+    parameters: SearchParameters,
+    outer_session_id: str = "rag_search",
+    *,
+    ids_only: bool = False,
+) -> dict[str, Any]:
+    import chromadb
+
+    from embedding_model import get_embedding_model
+
+    read_contents = None
+    if not ids_only:
+        read_contents = _make_content_reader(
+            shared_api_dir, main_service_name, outer_session_id
+        )
     chroma_client = chromadb.HttpClient(host=db_host, port=db_port)
     query_embedder = get_embedding_model()
     return search_chroma(chroma_client, query_embedder, read_contents, parameters)
@@ -224,10 +242,10 @@ if __name__ == "__main__":
     parser.add_argument("-db_host", "--db_host", required=True)
     parser.add_argument("-db_port", "--db_port", required=True, type=int)
     parser.add_argument("-session_id", "--session_id", default="rag_search")
+    parser.add_argument("--ids-only", action="store_true")
     parser.add_argument("shared_api_dir", type=Path)
     parser.add_argument("main_service_name")
     parser.add_argument("parameters", nargs="*")
-
 
     exit_code = 0
     try:
@@ -240,6 +258,7 @@ if __name__ == "__main__":
             args.db_port,
             parsed_parameters,
             args.session_id,
+            ids_only=args.ids_only,
         )
     except Exception as error:
         exit_code = 1

@@ -1,0 +1,38 @@
+{
+  "rag_search_id_returns_ranked_ids_without_reading_content": {
+    "query": {
+      "search": "search text with spaces",
+      "score_min": "0.03",
+      "score_max": "0.5626",
+      "count": "2",
+      "collection_use_regex": "(?x)^search- (alpha|beta|archive)$",
+      "collection_avoid_regex": "archive"
+    },
+    "answer": {
+      "error_code": 0,
+      "error_msg": "success",
+      "collections": ["search-alpha", "search-beta"],
+      "count": 2,
+      "documents": [
+        {"collection": "search-beta", "id": "603", "score": 0.0625},
+        {"collection": "search-alpha", "id": "602", "score": 0.25}
+      ]
+    }
+  },
+  "rag_search_id_returns_no_ids_outside_distance_range": {
+    "query": {
+      "search": "search text with spaces",
+      "score_min": "0.3",
+      "score_max": "0.5",
+      "count": "1",
+      "collection_use_regex": "^search-"
+    },
+    "answer": {
+      "error_code": 0,
+      "error_msg": "success",
+      "collections": ["search-alpha", "search-archive", "search-beta"],
+      "count": 0,
+      "documents": []
+    }
+  }
+}
