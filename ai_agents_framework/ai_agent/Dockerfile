@@ -64,7 +64,7 @@ RUN <<EOF
 EOF
 
 
-RUN --mount=type=secret,id=proxy_ca,mode=0444 <<EOF
+RUN <<EOF
 mkdir -p -m 777 /mnt && mkdir -p -m 777 /api
 chown -R ${USER}:${GROUPNAME} /mnt && chown -R ${USER}:${GROUPNAME} /api && chown -R ${USER}:${GROUPNAME} /assets && chown -R ${USER}:${GROUPNAME} /api
 chown -R ${USER}:${GROUPNAME} /package && chown -R ${USER}:${GROUPNAME} /opt && chown -R ${USER}:${GROUPNAME} /var/log
