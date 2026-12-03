@@ -14,6 +14,7 @@ RUN apt-get update \
 RUN python -m pip install --no-cache-dir pytest langchain jsonschema
 
 COPY common/modules /tests/utils/modules
+COPY common/shell_utils/fifo_logger.sh /tests/utils/shell_utils/fifo_logger.sh
 COPY common/build_api_executors.py /tests/utils/build_api_executors.py
 COPY common/build_api_pseudo_fs.py /tests/utils/build_api_pseudo_fs.py
 COPY common/build_api_services.py /tests/utils/build_api_services.py
