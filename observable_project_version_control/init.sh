@@ -6,11 +6,19 @@ export OPT_DIR=${3}
 export PYTHONPATH="${3}:${3}/modules"
 export SHARED_API_DIR=${4}
 export MAIN_SERVICE_NAME=api.pmccabe_collector.restapi.org
+export MICROSERVICE_NAME=${MICROSERVICE_NAME:-project}
+export SERVICE_SHARED_API_PATH="${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/${MICROSERVICE_NAME}"
 
 README_FILE_PATH=${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/project/README-API-VCS.md
 
 # use source this script as fast way to setup environment for debugging
-echo -e "export WORK_DIR=${WORK_DIR}\nexport INITIAL_PROJECT_LOCATION=${INITIAL_PROJECT_LOCATION}\nexport OPT_DIR=${OPT_DIR}\nexport SHARED_API_DIR=${SHARED_API_DIR}\nexport PYTHONPATH=${PYTHONPATH}" > ${WORK_DIR}/env.sh
+echo "export WORK_DIR=${WORK_DIR}
+export INITIAL_PROJECT_LOCATION=${INITIAL_PROJECT_LOCATION}
+export OPT_DIR=${OPT_DIR}
+export SHARED_API_DIR=${SHARED_API_DIR}
+export PYTHONPATH=${PYTHONPATH}
+export MICROSERVICE_NAME=${MICROSERVICE_NAME@Q}
+export SERVICE_SHARED_API_PATH=${SERVICE_SHARED_API_PATH@Q}" > "${WORK_DIR}/env.sh"
 
 source ${OPT_DIR}/shell_utils/init_utils.sh
 
