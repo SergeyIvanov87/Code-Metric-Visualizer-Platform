@@ -75,7 +75,7 @@ Follow [container test diagnostics](../container-test-diagnostics/SKILL.md). Exe
 
 ```sh
 docker compose -f ai_agents_framework/ai_agent/compose-functional.test.yaml config --quiet
-docker compose -f ai_agents_framework/ai_agent/compose-functional.test.yaml up --build --abort-on-container-exit --exit-code-from ai-agent-functional-tester
+docker compose -f ai_agents_framework/ai_agent/compose-functional.test.yaml up --build --abort-on-container-exit --exit-code-from ai_agent-functional-tester
 ```
 
 Report which public APIs and dependency calls were covered, which services were real or mocked, and anything that could not be verified.
