@@ -124,6 +124,13 @@ def make_mock_help():
     return "functional dependency mock"
 
 
+def make_rag_search(script, desired_file_ext=""):
+    _make_json_mock(script, "rag_search", desired_file_ext)
+
+def make_rag_search_id(script, desired_file_ext=""):
+    _make_json_mock(script, "rag_search_id", desired_file_ext)
+
+
 def get():
     scripts_generator = {
         "rag_add": make_rag_add,
@@ -131,6 +138,8 @@ def get():
         "rag_bulk_add": make_rag_bulk_add,
         "rag_delete": make_rag_delete,
         "rag_get_docs": make_rag_get_docs,
+        "rag_search": make_rag_search,
+        "rag_search_id": make_rag_search_id,
         "rag_sync": make_rag_sync,
         "read_id": make_read_id,
     }

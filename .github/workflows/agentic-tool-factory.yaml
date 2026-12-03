@@ -1,0 +1,39 @@
+name: Agentic Tool Factory CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  build_and_test_agentic_tool_factory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Clear docker environment
+      run: docker image prune -f && docker container prune -f && docker image ls -a && docker container ls -a
+    - name: Build and test LangChain tool factory
+      run: docker compose -f ai_agents_framework/tool_factory/langchain/tests/functional/compose.yaml up --build --abort-on-container-exit --exit-code-from langchain-tool-factory-functional-tests
+    - name: Collect Agentic Tool Factory diagnostics and clean up
+      if: always()
+      shell: bash
+      run: |
+        set +e
+        diagnostics="${RUNNER_TEMP}/agentic-tool-factory-diagnostics"
+        mkdir -p "${diagnostics}"
+        compose_file=ai_agents_framework/tool_factory/langchain/tests/functional/compose.yaml
+        docker compose -f "${compose_file}" ps --all > "${diagnostics}/compose-ps.txt" 2>&1
+        docker compose -f "${compose_file}" logs --no-color > "${diagnostics}/compose-logs.txt" 2>&1
+        docker compose -f "${compose_file}" config > "${diagnostics}/compose-config.yaml" 2>&1
+        docker compose -f "${compose_file}" down --volumes --remove-orphans || true
+    - name: Upload Agentic Tool Factory diagnostics
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: agentic-tool-factory-diagnostics-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/agentic-tool-factory-diagnostics
+        if-no-files-found: warn
+        retention-days: 14

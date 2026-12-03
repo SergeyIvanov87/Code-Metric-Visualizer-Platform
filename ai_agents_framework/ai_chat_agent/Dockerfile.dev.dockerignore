@@ -30,6 +30,8 @@ ai_agents_framework/ai_chat_agent/**
 ai_agents_framework/ai_chat_agent/sources/.*
 !ai_agents_framework/ai_chat_agent/API/
 !ai_agents_framework/ai_chat_agent/API/**
+!ai_agents_framework/tool_factory
+!ai_agents_framework/tool_factory/**
 
 # Exclude local secrets and generated files within allowed directories.
 **/.env
