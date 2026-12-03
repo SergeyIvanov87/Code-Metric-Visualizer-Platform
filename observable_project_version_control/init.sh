@@ -8,7 +8,6 @@ export SHARED_API_DIR=${4}
 export MAIN_SERVICE_NAME=api.pmccabe_collector.restapi.org
 export MICROSERVICE_NAME=${MICROSERVICE_NAME:-project}
 export SERVICE_SHARED_API_PATH="${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/${MICROSERVICE_NAME}"
-export SERVICE_FIFO_LOG_FILEPATH="${SERVICE_SHARED_API_PATH}/fifo_transactions.log"
 
 README_FILE_PATH=${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/project/README-API-VCS.md
 
@@ -19,8 +18,7 @@ export OPT_DIR=${OPT_DIR}
 export SHARED_API_DIR=${SHARED_API_DIR}
 export PYTHONPATH=${PYTHONPATH}
 export MICROSERVICE_NAME=${MICROSERVICE_NAME@Q}
-export SERVICE_SHARED_API_PATH=${SERVICE_SHARED_API_PATH@Q}
-export SERVICE_FIFO_LOG_FILEPATH=${SERVICE_FIFO_LOG_FILEPATH@Q}" > "${WORK_DIR}/env.sh"
+export SERVICE_SHARED_API_PATH=${SERVICE_SHARED_API_PATH@Q}" > "${WORK_DIR}/env.sh"
 
 source ${OPT_DIR}/shell_utils/init_utils.sh
 
@@ -59,7 +57,6 @@ mkdir -p ${SHARED_API_DIR}
 ${OPT_DIR}/build_api_executors.py ${WORK_DIR}/API ${WORK_DIR} -o ${WORK_DIR}
 ${OPT_DIR}/build_api_services.py ${WORK_DIR}/API ${WORK_DIR} -o ${WORK_DIR}/services
 ${OPT_DIR}/build_api_pseudo_fs.py ${WORK_DIR}/API ${SHARED_API_DIR}
-mkdir -p "${SERVICE_SHARED_API_PATH}"
 ${OPT_DIR}/make_api_readme.py ${WORK_DIR}/API > ${README_FILE_PATH}
 chmod g+rw ${README_FILE_PATH}
 
