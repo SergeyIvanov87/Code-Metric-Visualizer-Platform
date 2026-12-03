@@ -5,7 +5,7 @@ description: Use when choosing or running repository tests, debugging Compose bu
 
 # Run and diagnose container tests
 
-Run commands from the repository root unless a source explicitly states otherwise. Read [the test matrix](../../../HowTo/Agent-Repository-Map.md#test-matrix) and the matching `.github/workflows` job before launching a suite.
+Run commands from the repository root unless a source explicitly states otherwise. Read [the test matrix](../../../HowTo/Agent-Repository-Map.md#test-matrix) and the matching `.github/workflows` job before launching a suite. If a CI-backed suite is absent from the matrix, use its workflow and Compose model as the current execution authority and report the matrix omission; `ai_chat_agent/compose-functional.test.yaml` with status authority `ai-chat-agent-functional-tester` is one such current case.
 
 ## Test ownership and execution
 
@@ -34,7 +34,7 @@ reproduced, report that prerequisite instead of substituting an in-process app.
 ## Select and run a stack
 
 1. Choose the smallest owning container suite that exercises the changed behavior: common API lifecycle or service functional tests, then cross-service integration when needed. Do not run standalone Python checks outside the registered tester.
-2. Inspect the selected Compose file and included/extended files. Resolve build contexts relative to their defining Compose file and inspect Dockerfile `COPY` sources; many images require the repository root. Use `docker compose -f <selected-file> config --quiet` before a build. This validates configuration, not behavior.
+2. Inspect the selected Compose file and included/extended files. Resolve build contexts relative to their defining Compose file and inspect Dockerfile `COPY` sources; many images require the repository root. Use `docker compose -f <selected-file> config --quiet` before a build. This validates configuration, not behavior. A CI workflow that currently invokes `up` without a separate preflight does not waive this agent-run check.
    With `extends`, declare or include referenced top-level resources
    (secrets/configs/networks/volumes) in the consuming model; service inheritance does not import them. Validate
    combined CI stacks as well as standalone stacks after adding a resource.

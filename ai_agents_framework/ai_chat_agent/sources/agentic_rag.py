@@ -2,37 +2,23 @@
 
 #https://docs.langchain.com/oss/python/deepagents/retrieval
 
-from typing import Any
-
 from pathlib import Path
 
 import argparse
 import json
-import multiprocessing
 import os
 import sys
 
 import llama_cpp
 from inference_config import load_inference_config, model_options
 
-import chromadb
-
 from langchain.agents import create_agent
-from langchain.tools import tool
 from langchain_community.chat_models import ChatLlamaCpp
 from llama_cpp.llama_chat_format import Jinja2ChatFormatter
 import requests
 from tqdm import tqdm
 
-
-from docs_retriever import DocumentStore
-from embedding_model_tmp_copy import get_embedding_model
-
-from pydantic import BaseModel, Field
-
-MAX_RETRIEVAL_RESULTS = 20
-DEFAULT_RETRIEVAL_RESULTS = 5
-MAX_ACCEPTABLE_DISTANCE = 1.0  # Initial value only; calibrate with your data.
+from tool_factory.langchain import create_filesystem_api_tool
 
 from collections.abc import Callable
 
@@ -48,6 +34,7 @@ from langchain.messages import ToolMessage
 NULL_SAFE_QWEN_CHAT_TEMPLATE_PATH = Path(__file__).with_name(
     "qwen3_null_safe_chat_template.jinja"
 )
+RAG_SEARCH_SCHEMA_PATH = Path("/API/deps/rag-subsystem/rag_search.json")
 
 
 def create_null_safe_qwen_chat_handler(
@@ -96,148 +83,26 @@ def load_null_safe_qwen_model(
     )
 
 
-class KnowledgeSearchInput(BaseModel):
-    query: str = Field(
-        min_length=1,
-        description="Semantic search query. Use concise keywords from the user's question.",
-    )
-
-    '''
-    k: int = Field(
-        default=5,
-        ge=1,
-        le=20,
-        description="Number of results. Must be between 1 and 20; normally use 5.",
-    )
-    '''
-
-
-
-def retrieve_by_vector(collection, query_embedder, document_store, query: str, k: int = 5) -> list[dict[str, Any]]:
-    safe_k = min(max(int(k), 1), MAX_RETRIEVAL_RESULTS)
-
-    if safe_k != k:
-        print(
-            f"[RETRIEVAL] Adjusted unsafe k={k!r} to {safe_k}",
-            flush=True,
-            file=sys.stderr,
-        )
-
-
-    query_vector = query_embedder.embed_query(query)
-
-    result = collection.query(
-        query_embeddings=[query_vector],
-        n_results=safe_k,
-        include=["distances"],
-    )
-
-    ids = result["ids"][0]
-    distances = result["distances"][0] if result["distances"] else []
-
-    documents_by_id = document_store.get_many(ids)
-
-    retrieved = []
-
-    for position, document_id in enumerate(ids):
-        distance = (
-            distances[position]
-            if position < len(distances)
-            else None
-        )
-        if distance is None:
-            continue
-
-        if distance > MAX_ACCEPTABLE_DISTANCE:
-            print(
-                f"[RETRIEVAL] Rejecting id={document_id}: "
-                f"distance={distance:.4f}, acceptable distance={MAX_ACCEPTABLE_DISTANCE:.4f}",
-                flush=True,
-                file=sys.stderr,
-            )
-            continue
-
-        content = documents_by_id.get(document_id)
-
-        # Handles deleted or inaccessible external documents.
-        if content is None:
-            continue
-
-        retrieved.append(
-            {
-                "id": document_id,
-                "content": content,
-                "distance": (
-                    distances[position]
-                    if position < len(distances)
-                    else None
-                ),
-            }
-        )
-
-    return retrieved
-
-def search_knowledge_base_impl(
-    collection, query_embedder, document_store,
-    query: str,
-    k: int = 5,
-) -> tuple[str, list[dict[str, Any]]]:
-    """Search the private knowledge base for information relevant to a question."""
-
-    records = []
-    if not collection is None:
-        records = retrieve_by_vector(
-            collection=collection,
-            query_embedder=query_embedder,
-            document_store=document_store,
-            query=query,
-            k=k,
-        )
-
-    if not records:
-        return "No relevant knowledge-base content was found.", []
-
-    context_parts = []
-
-    for record in records:
-        context_parts.append(
-            f"Source ID: {record['id']}\n"
-            f"Content:\n{record['content']}"
-        )
-
-    model_content = "\n\n---\n\n".join(context_parts)
-
-    artifacts = [
-        {
-            "document_id": record["id"],
-            "distance": record["distance"],
-        }
-        for record in records
-    ]
-
-    return model_content, artifacts
-
-
-def retrieved_source_ids(messages) -> list[str]:
+def retrieved_source_ids(messages, tool_name: str) -> list[str]:
     """Collect verified document IDs from successful knowledge-base tools."""
 
     source_ids = []
     for message in messages:
         if (
             not isinstance(message, ToolMessage)
-            or message.name != "search_knowledge_base"
+            or message.name != tool_name
             or message.status != "success"
         ):
             continue
 
-        artifacts = message.artifact
-        if not isinstance(artifacts, list):
+        response = message.artifact
+        if not isinstance(response, dict):
             continue
 
-        for artifact in artifacts:
-            if not isinstance(artifact, dict):
+        for document in response.get("documents", []):
+            if not isinstance(document, dict):
                 continue
-            document_id = artifact.get("document_id")
+            document_id = document.get("id")
             if document_id is None:
                 continue
             document_id = str(document_id)
@@ -287,33 +152,8 @@ if __name__ == "__main__":
     parser.add_argument("assets_models", help="Path to the root directory with models")
     args = parser.parse_args()
 
-    chroma_client = chromadb.HttpClient(host=args.db_host, port=args.db_port)
-    collection = None
-    try:
-        collection = chroma_client.get_collection(
-            name=args.main_service_name,
-        )
-    except chromadb.errors.NotFoundError as ex:
-        pass
-
-    # This must be the same embedding model/configuration used when the
-    # stored Chroma embeddings were generated.
-    query_embedder = get_embedding_model()
-    document_store = DocumentStore(
-        args.shared_api_dir,
-        args.main_service_name,
-        args.session_id,
-    )
-
     #model_name = "llama-2-7b-chat.Q2_K.gguf"#"llama-2-7b-chat.Q4_K_M.gguf"#"Hermes-2-Pro-Llama-3-8B-GGUF"
     model_name = "Qwen3-4B-Q4_K_M.gguf"
-    '''
-    model = ChatOpenAI(
-        model=model_name,
-        temperature=0,
-    )
-    '''
-
     model_path = Path(args.assets_models) / model_name
 
     if not os.path.exists(model_path):
@@ -331,56 +171,18 @@ if __name__ == "__main__":
                 f.write(data)
         print("Download complete!", file=sys.stderr)
 
-    '''
-    model = ChatLlamaCpp(
-        model_path=str(model_path.as_posix()),
-
-        # Generation
-        temperature=0,
-        max_tokens=1024,
-        top_p=0.9,
-        repeat_penalty=1.1,
-
-        # Context and performance
-        n_ctx=8192,
-        n_batch=512,
-        n_threads=max(1, multiprocessing.cpu_count() - 1),
-
-        # Use -1 to attempt to offload all layers to the GPU.
-        # Use 0 for CPU-only inference.
-        n_gpu_layers=-1,
-
-        verbose=True,
-    )
-    '''
     null_safe_qwen_model = load_null_safe_qwen_model(model_path)
 
-    @tool(
-        args_schema=KnowledgeSearchInput,
-        response_format="content_and_artifact")
-    def search_knowledge_base(
-        query: str,
-        #k: int = 5,
-    ) -> tuple[str, list[dict[str, Any]]]:
-        """Search the private knowledge base for information relevant to a question."""
-        print(
-            f"[TOOL EXECUTED] query={query!r}, k={DEFAULT_RETRIEVAL_RESULTS}",
-            flush=True,
-            file=sys.stderr,
-        )
-
-        return search_knowledge_base_impl(
-            collection=collection,
-            query_embedder=query_embedder,
-            document_store=document_store,
-            query=query,
-            k=DEFAULT_RETRIEVAL_RESULTS,
-        )
+    rag_search_tool = create_filesystem_api_tool(
+        RAG_SEARCH_SCHEMA_PATH,
+        api_mount_point=args.shared_api_dir,
+        session_id_prefix=args.session_id or "agentic_rag",
+    )
 
     FORCED_RETRIEVAL_CHOICE = {
         "type": "function",
         "function": {
-            "name": "search_knowledge_base",
+            "name": rag_search_tool.name,
         },
     }
 
@@ -408,7 +210,7 @@ if __name__ == "__main__":
                 for message in request.messages
                 if (
                     isinstance(message, ToolMessage)
-                    and message.name == "search_knowledge_base"
+                    and message.name == rag_search_tool.name
                     and message.status == "error"
                 )
             )
@@ -433,7 +235,7 @@ if __name__ == "__main__":
             )
 
         print(
-            "[MIDDLEWARE] Forcing search_knowledge_base",
+            f"[MIDDLEWARE] Forcing {rag_search_tool.name}",
             flush=True,
             file=sys.stderr,
         )
@@ -444,60 +246,9 @@ if __name__ == "__main__":
             )
         )
 
-
-    '''
-    #TEst Test Test
-    forced_model = model.bind_tools(
-        [search_knowledge_base],
-        tool_choice={
-            "type": "function",
-            "function": {
-                "name": "search_knowledge_base",
-            },
-        },
-    )
-
-    probe = forced_model.invoke(
-        "What is Code Metric Visualizer Platform?"
-    )
-
-    print(probe.tool_calls)
-    print(probe.invalid_tool_calls)
-
-    print("Model content:", probe.content, flush=True)
-    print("Model tool calls:", probe.tool_calls, flush=True)
-    print("Invalid tool calls:", probe.invalid_tool_calls, flush=True)
-
-#    sys.exit(0)
-
-
-
-    agent = create_agent(
-        model=model,
-        tools=[search_knowledge_base],
-        middleware=[force_initial_retrieval],
-        system_prompt = """
-    You are a knowledge-base assistant.
-
-    You must not answer knowledge-base questions from memory.
-
-    A successful search_knowledge_base result is the only permitted source of
-    factual information. A ToolMessage with status="error" contains no search
-    results and must never be treated as evidence.
-
-    After successful retrieval:
-    - Answer only from the returned content.
-    - Cite only Source IDs actually present in the returned content.
-    - If no relevant content was returned, say that no relevant information was found.
-
-    Never invent content or Source IDs.
-    """,
-        debug=False,
-    )
-'''
     null_safe_qwen_agent = create_agent(
         model=null_safe_qwen_model,
-        tools=[search_knowledge_base],
+        tools=[rag_search_tool],
         middleware=[force_initial_retrieval],
         system_prompt = args.system_prompt,
         debug=False,
@@ -518,7 +269,10 @@ if __name__ == "__main__":
         json.dumps(
             {
                 "response": result["messages"][-1].content,
-                "source_ids": retrieved_source_ids(result["messages"]),
+                "source_ids": retrieved_source_ids(
+                    result["messages"],
+                    rag_search_tool.name,
+                ),
             }
         )
     )

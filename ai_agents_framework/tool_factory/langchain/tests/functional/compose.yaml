@@ -1,0 +1,9 @@
+services:
+  langchain-tool-factory-functional-tests:
+    build:
+      context: ../../../../..
+      dockerfile: ai_agents_framework/tool_factory/langchain/tests/functional/Dockerfile
+    image: langchain-tool-factory-functional-tests
+    environment:
+      EXIT_ONCE_DONE: ${EXIT_ONCE_DONE:-true}
+      PYTEST_FILTER: ${PYTEST_FILTER:-}

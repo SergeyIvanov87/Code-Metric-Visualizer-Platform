@@ -31,7 +31,6 @@ services:
       TIMEOUT_FOR_DEPS_CHECK_BEFORE_TERMINATION_SEC: ${TIMEOUT_FOR_DEPS_CHECK_BEFORE_TERMINATION_SEC:-30}
     volumes:
       - ./config:/config:ro
-      - ./tests/functional/chroma_client_stub.py:/opt/sitecustomize.py:ro
       - api.pmccabe_collector.restapi.org.ai-chat-agent.tests:/api
 
 volumes:

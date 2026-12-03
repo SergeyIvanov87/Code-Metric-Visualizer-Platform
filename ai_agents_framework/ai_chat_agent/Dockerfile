@@ -28,7 +28,7 @@ ENV HF_HOME=/assets/models/huggingface
 
 RUN <<EOF
     set -e
-    pip install --break-system-packages langchain langchain-chroma langchain-community langchain-huggingface langchain-text-splitters tiktoken sentence-transformers
+    pip install --break-system-packages langchain langchain-community jsonschema
     case "$LLM_BACKEND" in
       cpu) export CMAKE_ARGS="-DGGML_CUDA=OFF -DGGML_VULKAN=OFF" ;;
       nvidia) export CMAKE_ARGS="-DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=all-major" ;;
@@ -41,7 +41,7 @@ RUN <<EOF
     # llama-mtmd-cli independently of LLAMA_BUILD_TOOLS.
     export CMAKE_ARGS="$CMAKE_ARGS -DLLAVA_BUILD=OFF"
     FORCE_CMAKE=1 pip install --break-system-packages --no-cache-dir --no-binary=llama-cpp-python llama-cpp-python==0.3.16
-    pip install --break-system-packages chromadb pypdf requests pydantic tqdm
+    pip install --break-system-packages requests tqdm
 EOF
 
 RUN <<EOF
@@ -52,6 +52,7 @@ EOF
 
 COPY common/modules /opt/modules
 COPY common/shell_utils /opt/shell_utils
+COPY ai_agents_framework/tool_factory /opt/tool_factory
 COPY ["common/api_management.py", "common/build_api_executors.py", "common/build_api_services.py", "common/build_api_pseudo_fs.py", "common/build_common_api_services.py", "common/canonize_internal_api.py", "common/check_missing_pseudo_fs_from_schema.py", "common/get_service_api_deps.py", "common/make_api_readme.py", "common/renew_pseudo_fs_pipes.py", "common/deferred_query_launcher.py", "common/deferred_query_executor.py", "/opt/"]
 
 RUN <<EOF

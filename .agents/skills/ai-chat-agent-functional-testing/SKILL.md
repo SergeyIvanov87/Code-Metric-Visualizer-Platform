@@ -1,16 +1,16 @@
 ---
-name: ai-agent-functional-testing
+name: ai-chat-agent-functional-testing
 description: Use when adding or changing ai_chat_agent public filesystem API functional cases, dependency mocks, case JSON contracts, or positive-flow pipeline coverage.
 ---
 
-# Test the AI agent through its functional API
+# Test the AI chat agent through its functional API
 
-Treat `ai_agents_framework/ai_chat_agent/tests/functional` as the authoritative test boundary for public `ai_chat_agent` use cases. The test runs the real agent and Chroma while replacing unavailable downstream services with filesystem-API-compatible mocks. Integration tests may extend this boundary by replacing mocks with real services.
+Treat `ai_agents_framework/ai_chat_agent/tests/functional` as the authoritative test boundary for public `ai_chat_agent` use cases. The test runs the real local CPU inference agent and replaces its downstream filesystem APIs with compatible mocks. Current chat retrieval uses the LangChain tool generated from `API/deps/rag-subsystem/rag_search.json`; it does not connect directly to Chroma or call the dispatcher. Integration tests may extend this boundary by replacing the RAG mock with the real `ai_agent` service.
 
 ## Trace the complete query path
 
 1. Start at the public schema under `ai_chat_agent/API` and its processor under `ai_chat_agent/sources`.
-2. Follow calls through `sources/*.py` to schemas under `ai_chat_agent/API/deps`.
+2. Follow the active `sources/api_generator.py` entrypoint into `sources/agentic_rag.py`, then trace `create_filesystem_api_tool` to schemas under `ai_chat_agent/API/deps`. Do not infer active dependencies from legacy source files that are merely copied into the image.
 3. Inspect `tests/functional/api_generator.py` to confirm how generated dependency executors pass arguments, stdin, and deferred-query state to `mock_exec`.
 4. Keep the public test, dependency mocks, and JSON cases aligned with those contracts.
 
@@ -69,12 +69,15 @@ Do not create any testing scripts in the manner of unit-testing. All new tests m
 
 ## Mocks behavioral details
 
-As AI chat agent uses the mocked RAG API, the latter must provide implemented according to specific rules.
-`read_ids` must return the content of the document defined by its ids. The id is the name of the files in `tests/functional/data/*`
+Model the current `rag_search` provider contract directly. Its mock response contains the JSON envelope and inline documents returned by `ai_agent`: `error_code`, `error_msg`, `collections`, `count`, and `documents`; each document carries `collection`, `id`, `score`, and `content`. Keep document IDs and answer semantics deterministic so the public chat case can verify `source_ids` and grounded response fragments. The inline mock content is authoritative for this isolated test and need not reproduce the obsolete full-document `read_id` fixture.
+
+Do not model the former Chroma-to-`read_id` retrieval sequence unless active production code reintroduces it. `tests/functional/chroma_client_stub.py`, `api_test_cases/read_id.json`, and the numbered files under `tests/functional/data` are legacy artifacts in the current stack: the stub is neither mounted as `sitecustomize.py` nor imported by the active service.
 
 ## Implement and verify
 
 Keep helpers minimal and shared only where they make the case contract clearer. The functional container generates executors, services, and pseudo-filesystem nodes from dependency manifests during `init.sh`; do not bypass that path by directly invoking a mock or processor.
+
+Before treating the tester as the Compose status authority, inspect its `EXIT`/signal trap and verify cleanup re-emits the original nonzero status. An unconditional `exit 0` in the termination handler masks readiness and pytest failures; fix that owning tester entrypoint before reporting the suite as passing. Keep `--exit-code-from ai-chat-agent-functional-tester` only when this invariant holds.
 
 Follow [container test diagnostics](../container-test-diagnostics/SKILL.md). Executable verification belongs to the container entrypoint; never run pytest or standalone test scripts directly. Use:
 
@@ -82,5 +85,7 @@ Follow [container test diagnostics](../container-test-diagnostics/SKILL.md). Exe
 docker compose -f ai_agents_framework/ai_chat_agent/compose-functional.test.yaml config --quiet
 docker compose -f ai_agents_framework/ai_chat_agent/compose-functional.test.yaml up --build --abort-on-container-exit --exit-code-from ai-chat-agent-functional-tester
 ```
+
+The current CI workflow invokes `up` directly. Agent-run verification must still execute the separate `config --quiet` preflight above before starting the stack.
 
 Report which public APIs and dependency calls were covered, which services were real or mocked, and anything that could not be verified.

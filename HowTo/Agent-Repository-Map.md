@@ -70,6 +70,7 @@ tester before execution.
 | Scope | Entry point | Status authority |
 | --- | --- | --- |
 | Common API lifecycle | `common/images/unit_test/compose.yaml` | `unit_tests` |
+| LangChain filesystem tool factory | `ai_agents_framework/tool_factory/langchain/tests/functional/compose.yaml` | `langchain-tool-factory-functional-tests` |
 | File uploader | `utility/file-uploader/compose-functional.test.yaml` | `file-uploader-functional-tester` |
 | Cyclomatic complexity | `cyclomatic_complexity/compose-functional.test.yaml` | `cc-functional-tester` |
 | RRD | `rrd_analytic/compose-functional.test.yaml` | `rrd-functional-tester` |

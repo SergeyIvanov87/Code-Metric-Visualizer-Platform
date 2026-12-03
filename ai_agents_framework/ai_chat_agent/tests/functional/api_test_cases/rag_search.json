@@ -1,0 +1,55 @@
+{
+  "rrd_microservice_document_found": [
+    {
+      "query_sent": {
+        "-system_prompt": "Use only retrieved knowledge-base content. If relevant content is returned, answer the question and cite its Source ID. If no relevant content is returned, say that no relevant information was found.",
+        "-user_prompt": "What is the RRD microservice?"
+      },
+      "query_received": {
+        "search": "What is the RRD microservice?",
+        "score_min": "0.0",
+        "score_max": "1.0",
+        "count": "5",
+        "collection_use_regex": ".*",
+        "collection_avoid_regex": ""
+      },
+      "answer": {
+        "error_code": 0,
+        "error_msg": "success",
+        "collections": ["api.pmccabe_collector.restapi.org"],
+        "count": 1,
+        "documents": [
+          {
+            "collection": "api.pmccabe_collector.restapi.org",
+            "id": "9900",
+            "score": 0.0,
+            "content": "This microservice provides functionality for accumulating measured metrics like CC (and only CC at the moment) in the Round Robin Database, allowing us to watch and monitor how metric values progress or degrade over time. The microservice creates database files for collecting results gathered by the CC microservice and populates APIs for building trends using both textual and graphical representations."
+          }
+        ]
+      }
+    }
+  ],
+  "rrd_microservice_document_not_found": [
+    {
+      "query_sent": {
+        "-system_prompt": "Use only retrieved knowledge-base content. If relevant content is returned, answer the question and cite its Source ID. If no relevant content is returned, say that no relevant information was found.",
+        "-user_prompt": "What is the RRD microservice?"
+      },
+      "query_received": {
+        "search": "What is the RRD microservice?",
+        "score_min": "0.0",
+        "score_max": "1.0",
+        "count": "5",
+        "collection_use_regex": ".*",
+        "collection_avoid_regex": ""
+      },
+      "answer": {
+        "error_code": 0,
+        "error_msg": "success",
+        "collections": ["api.pmccabe_collector.restapi.org"],
+        "count": 0,
+        "documents": []
+      }
+    }
+  ]
+}
