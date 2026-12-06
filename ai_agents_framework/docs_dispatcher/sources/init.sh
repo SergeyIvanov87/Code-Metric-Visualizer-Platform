@@ -16,7 +16,7 @@ mkdir -p ${WORK_DIR_TMP}
 
 export INNER_API_SCHEMA_DIR=${WORK_DIR_TMP}/API
 
-README_FILE_PATH=${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/ai_agent_rag_dispatcher/README-API-DOCS-DISPATCHER.md
+README_FILE_PATH=${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/${MICROSERVICE_NAME}/README-API-DOCS-DISPATCHER.md
 
 # use source this script as fast way to setup environment for debugging
 echo "export WORK_DIR=${WORK_DIR}
@@ -66,7 +66,7 @@ trap "termination_handler" SIGHUP SIGQUIT SIGABRT SIGKILL SIGALRM SIGTERM EXIT
 ${OPT_DIR}/build_api_executors.py ${INNER_API_SCHEMA_DIR} ${WORK_DIR} -o ${WORK_DIR_TMP}
 ${OPT_DIR}/build_api_services.py ${INNER_API_SCHEMA_DIR} ${WORK_DIR_TMP} -o ${WORK_DIR_TMP}/services
 doas -u root env PYTHONPATH=${PYTHONPATH} SHARED_API_DIR=${SHARED_API_DIR} MAIN_SERVICE_NAME=${MAIN_SERVICE_NAME} ${OPT_DIR}/build_api_pseudo_fs.py ${INNER_API_SCHEMA_DIR} ${SHARED_API_DIR}
-doas -u root chown -R $USER:$GROUPNAME ${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/ai_agent_rag_dispatcher
+doas -u root chown -R $USER:$GROUPNAME "${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/${MICROSERVICE_NAME}"
 
 launch_fs_api_services SERVICE_WATCH_PIDS "${WORK_DIR_TMP}/services/"
 
