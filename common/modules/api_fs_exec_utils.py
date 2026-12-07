@@ -23,13 +23,19 @@ def generate_get_result_type(extension):
              r"fi"
     ]
 
-def generate_api_node_env_init():
+def generate_api_node_env_init(log_input=False):
+    log_lines = [
+        '''printf -v fifo_log_record '%s %q %q' "$BASHPID" "${0##*/}" "$INPUT_ARGUMENT_STRING"''',
+        r'logger -t fifo-transport -p user.info -- "$fifo_log_record" || true',
+    ] if log_input else []
+
     return [ r'if [ "$#" -ne 2 ]; then',
              r'    echo "Illegal number of parameters $#. Expected parameters: API_NODE and IN_SERVER_REQUEST_ARGS array"',
              r'    exit -1',
              r'fi',
              r'API_NODE="${1}"',
              r'INPUT_ARGUMENT_STRING="${2}"',
+             *log_lines,
              r'declare -a IN_SERVER_REQUEST_ARGS=()',
              r'declare -a OVERRIDEN_CMD_ARGS=()',
              r'if ! ' + split_quoted_arguments() + ' "${INPUT_ARGUMENT_STRING}" IN_SERVER_REQUEST_ARGS',

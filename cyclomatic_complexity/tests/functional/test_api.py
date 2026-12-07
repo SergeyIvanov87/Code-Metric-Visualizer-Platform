@@ -14,10 +14,11 @@ global_settings = Settings()
 testdata = list(get_api_queries("/API", global_settings.domain_name_api_entry).items())
 
 def check_watch_list_api(query, pipes, expected_files):
+    session_id = "functional_watch_list"
     api_query = APIQuery(pipes)
-    api_query.execute()
+    api_query.execute(f"SESSION_ID={session_id} -type=f")
     print(f"{get_timestamp()}\tgetting result of query: {query["Query"]}")
-    files_list = api_query.wait_result("", 0.1, 30, True).split()
+    files_list = api_query.wait_result(session_id, 0.1, 30, True).split()
     assert len(files_list)
     for f in files_list:
         assert f in expected_files

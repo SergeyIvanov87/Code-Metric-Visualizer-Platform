@@ -1,5 +1,7 @@
 #!/bin/bash
 
+INIT_TIMESTAMP=$(date -u +%Y%m%dT%H%M%S%NZ)
+
 export WORK_DIR=${1}
 export INITIAL_PROJECT_LOCATION=${2}
 export OPT_DIR=${3}
@@ -45,19 +47,46 @@ ${OPT_DIR}/api_management.py ${INNER_API_SCHEMA_DIR} ${MAIN_SERVICE_NAME} ${SHAR
 API_MANAGEMENT_PID=$!
 
 declare -A SERVICE_WATCH_PIDS
+RSYSLOG_PID=
 termination_handler(){
-    #trap - SIGTERM
+    local status=$1
+    trap - EXIT
     rm -f ${README_FILE_PATH}
     gracefull_shutdown SERVICE_WATCH_PIDS ${API_MANAGEMENT_PID}
-    exit 0
+    if [[ -n ${RSYSLOG_PID} ]]; then
+        doas -u root kill -TERM "${RSYSLOG_PID}" 2>/dev/null || true
+        wait "${RSYSLOG_PID}" || true
+    fi
+    exit "${status}"
 }
-trap "termination_handler" SIGHUP SIGQUIT SIGABRT SIGKILL SIGALRM SIGTERM EXIT
+trap 'termination_handler 0' SIGHUP SIGQUIT SIGABRT SIGALRM SIGTERM
+trap 'termination_handler "$?"' EXIT
 
 # TODO consider use launch_inner_api_services!
 ${OPT_DIR}/build_api_executors.py ${INNER_API_SCHEMA_DIR} ${WORK_DIR} -o ${WORK_DIR}
 ${OPT_DIR}/build_api_services.py ${INNER_API_SCHEMA_DIR} ${WORK_DIR} -o ${WORK_DIR}/services
 doas -u root env PYTHONPATH=${PYTHONPATH} SHARED_API_DIR=${SHARED_API_DIR} MAIN_SERVICE_NAME=${MAIN_SERVICE_NAME} ${OPT_DIR}/build_api_pseudo_fs.py ${INNER_API_SCHEMA_DIR} ${SHARED_API_DIR}
 doas -u root chown -R $USER:$GROUPNAME "${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/${MICROSERVICE_NAME}"
+
+LOGGER_FILE_PATH="${SERVICE_SHARED_API_PATH}/logs/fifo_${INIT_TIMESTAMP}.log"
+mkdir -p -- "${LOGGER_FILE_PATH%/*}" || exit 1
+( umask 0027; : >> "${LOGGER_FILE_PATH}" ) || exit 1
+RSYSLOG_CONFIG="${WORK_DIR}/rsyslog-fifo.conf"
+rsyslog_path=${LOGGER_FILE_PATH//\\/\\\\}
+rsyslog_path=${rsyslog_path//\"/\\\"}
+rsyslog_template=$(< /etc/rsyslog-fifo.conf) || exit 1
+printf '%s\n' "${rsyslog_template//\$\{LOGGER_FILE_PATH\}/"$rsyslog_path"}" > "${RSYSLOG_CONFIG}" || exit 1
+doas -u root rsyslogd -n -iNONE -f "${RSYSLOG_CONFIG}" &
+RSYSLOG_PID=$!
+for (( attempt=0; attempt<100; attempt++ )); do
+    [[ -S /dev/log ]] && break
+    sleep 0.05
+done
+if [[ ! -S /dev/log ]]; then
+    echo "rsyslog did not create /dev/log" >&2
+    exit 1
+fi
+
 #${OPT_DIR}/make_api_readme.py ${INNER_API_SCHEMA_DIR} > ${README_FILE_PATH}
 #chmod g+rw ${README_FILE_PATH}
 #${OPT_DIR}/make_api_readme.py ${INNER_API_SCHEMA_DIR}  | ( umask 0033; cat >> ${README_FILE_PATH} )

@@ -21,6 +21,7 @@ common/**
 cyclomatic_complexity/**
 !cyclomatic_complexity/*.sh
 !cyclomatic_complexity/*.py
+!cyclomatic_complexity/rsyslog.conf
 !cyclomatic_complexity/services/
 cyclomatic_complexity/services/**
 !cyclomatic_complexity/services/*.sh
