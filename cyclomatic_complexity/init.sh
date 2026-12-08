@@ -10,11 +10,11 @@ export PYTHONPATH="${3}:${3}/modules"
 
 export MAIN_SERVICE_NAME=api.pmccabe_collector.restapi.org
 export MICROSERVICE_NAME=${MICROSERVICE_NAME:-cyclomatic_complexity}
-export SERVICE_SHARED_API_PATH="${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/${MICROSERVICE_NAME}"
+export SERVICE_SHARED_API_PATH="${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/cyclomatic_complexity"
 
 export INNER_API_SCHEMA_DIR=${WORK_DIR}/API
 
-README_FILE_PATH=${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/${MICROSERVICE_NAME}/README-API-STATISTIC.md
+README_FILE_PATH=${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/cyclomatic_complexity/README-API-STATISTIC.md
 
 # use source this script as fast way to setup environment for debugging
 echo "export WORK_DIR=${WORK_DIR}
@@ -66,7 +66,7 @@ trap 'termination_handler "$?"' EXIT
 ${OPT_DIR}/build_api_executors.py ${INNER_API_SCHEMA_DIR} ${WORK_DIR} -o ${WORK_DIR}
 ${OPT_DIR}/build_api_services.py ${INNER_API_SCHEMA_DIR} ${WORK_DIR} -o ${WORK_DIR}/services
 doas -u root env PYTHONPATH=${PYTHONPATH} SHARED_API_DIR=${SHARED_API_DIR} MAIN_SERVICE_NAME=${MAIN_SERVICE_NAME} ${OPT_DIR}/build_api_pseudo_fs.py ${INNER_API_SCHEMA_DIR} ${SHARED_API_DIR}
-doas -u root chown -R $USER:$GROUPNAME "${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/${MICROSERVICE_NAME}"
+doas -u root chown -R $USER:$GROUPNAME "${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/cyclomatic_complexity"
 
 LOGGER_FILE_PATH="${SERVICE_SHARED_API_PATH}/logs/fifo_${INIT_TIMESTAMP}.log"
 mkdir -p -- "${LOGGER_FILE_PATH%/*}" || exit 1
