@@ -40,7 +40,7 @@ EOF
 
 COPY ["cyclomatic_complexity/*.sh", "cyclomatic_complexity/*.py", "cyclomatic_complexity/$SCRIPT_GEN_LOC/*.sh", "/package/"]
 COPY cyclomatic_complexity/API /package/API
-COPY --chmod=0644 cyclomatic_complexity/rsyslog.conf /etc/rsyslog-fifo.conf
+COPY --chmod=0644 common/configs/rsyslog/rsyslog.conf /etc/rsyslog-fifo.conf
 
 RUN dos2unix /package/*
 
