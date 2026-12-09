@@ -49,8 +49,8 @@ fi
 
 echo -e "${Blue}Waiting for UPSTREAM_SERVICE: ${BBlue}${UPSTREAM_SERVICE}${Color_Off}"
 SESSION_ID="`hostname`_watchdog"
-pipe_in="${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/${UPSTREAM_SERVICE}/unmet_dependencies/GET/exec"
-pipe_out="${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/${UPSTREAM_SERVICE}/unmet_dependencies/GET/result.json_${SESSION_ID}"
+pipe_in="${SERVICE_SHARED_API_PATH}/${UPSTREAM_SERVICE}/unmet_dependencies/GET/exec"
+pipe_out="${SERVICE_SHARED_API_PATH}/${UPSTREAM_SERVICE}/unmet_dependencies/GET/result.json_${SESSION_ID}"
 
 declare -A SERVICE_QUERY_WATCH_PIDS
 declare -A API_MANAGEMENT_PIDS
@@ -231,7 +231,7 @@ while [ ${API_UPDATE_EVENT_TIMEOUT_COUNTER} != ${API_UPDATE_EVENT_TIMEOUT_LIMIT}
         ./build_proxy_services.py "${service}" -os "${service}/generated" -oe "${service}/exec_generated"
 #        ${OPT_DIR}/build_api_pseudo_fs.py "${service}" ${SHARED_API_DIR}
         doas -u root env PYTHONPATH=${PYTHONPATH} SHARED_API_DIR=${SHARED_API_DIR} MAIN_SERVICE_NAME=${MAIN_SERVICE_NAME} ${OPT_DIR}/build_api_pseudo_fs.py ${service} ${SHARED_API_DIR}
-        doas -u root chown -R $USER:$GROUPNAME ${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/`basename ${service}`
+        doas -u root chown -R $USER:$GROUPNAME ${SERVICE_SHARED_API_PATH}/`basename ${service}`
 
         # for each 'service' launch all its query-servers
         launch_fs_api_services SERVICE_QUERY_WATCH_PIDS "${service}/generated"

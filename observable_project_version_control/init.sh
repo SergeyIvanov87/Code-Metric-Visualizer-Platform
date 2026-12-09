@@ -9,7 +9,7 @@ export MAIN_SERVICE_NAME=api.pmccabe_collector.restapi.org
 export MICROSERVICE_NAME=${MICROSERVICE_NAME:-project}
 export SERVICE_SHARED_API_PATH="${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/project"
 
-README_FILE_PATH=${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/project/README-API-VCS.md
+README_FILE_PATH=${SERVICE_SHARED_API_PATH}/README-API-VCS.md
 
 # use source this script as fast way to setup environment for debugging
 echo "export WORK_DIR=${WORK_DIR}
