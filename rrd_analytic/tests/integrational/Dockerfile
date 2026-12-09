@@ -11,6 +11,9 @@ RUN git clone https://github.com/SergeyIvanov87/pmccabe_visualizer.git
 
 # main image logic
 FROM test_pseudo_fs
+
+ARG ENABLE_FIFO_LOGGER=false
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
 WORKDIR package
 
 COPY --from=build /usr/bin/pmccabe /usr/bin/pmccabe

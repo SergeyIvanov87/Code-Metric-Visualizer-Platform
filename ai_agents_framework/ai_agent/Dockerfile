@@ -1,6 +1,9 @@
 ARG BASE_IMAGE=ubuntu@sha256:c4a8d5503dfb2a3eb8ab5f807da5bc69a85730fb49b5cfca2330194ebcc41c7b
 FROM ${BASE_IMAGE}
 
+ARG ENABLE_FIFO_LOGGER=false
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
+
 SHELL ["/bin/bash", "-c"]
 
 COPY --chmod=0755 common/proxy_setup_image_helpers/with-proxy-ca.sh /usr/local/bin/with-proxy-ca.sh

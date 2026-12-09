@@ -1,5 +1,8 @@
 FROM test_pseudo_fs
 
+ARG ENABLE_FIFO_LOGGER=false
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
+
 ARG UID=1531
 ARG GID=23456
 ARG USER=ai_agent_rag_functional_tester

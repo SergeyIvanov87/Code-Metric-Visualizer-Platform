@@ -1,5 +1,8 @@
 FROM test_pseudo_fs
 
+ARG ENABLE_FIFO_LOGGER=false
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
+
 COPY service_broker/API API
 COPY service_broker/tests/functional/*.py /tests/
 COPY service_broker/tests/functional/*.sh /tests/

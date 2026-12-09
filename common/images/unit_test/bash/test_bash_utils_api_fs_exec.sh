@@ -80,4 +80,30 @@ test_all_files() {
 }
 
 
+test_fifo_logger_reads_runtime_environment() {
+    local value output expected
+    local request="SESSION_ID=functional_watch_list -type=f"
+    printf -v expected '%s\n%q %q' '-t fifo-transport -p user.info --' "${0##*/}" "${request}"
+
+    for value in 1 true TRUE "" 0 false unset; do
+        output=$(
+            if [[ ${value} == unset ]]; then
+                unset ENABLE_FIFO_LOGGER
+            else
+                export ENABLE_FIFO_LOGGER="${value}"
+            fi
+            logger() {
+                printf '%s\n' "$1 $2 $3 $4 $5" "${6#* }"
+                return 1
+            }
+            test_function "${TEST_API_NODE}" "${request}"
+        )
+        assertEquals "executor status for '${value}'" 0 "$?"
+        case ${value} in
+            0|false|unset) assertEquals "logger disabled for '${value}'" "" "${output}" ;;
+            *) assertEquals "logger enabled for '${value}'" "${expected}" "${output}" ;;
+        esac
+    done
+}
+
 . shunit2

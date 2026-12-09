@@ -1,5 +1,8 @@
 # syntax=docker/dockerfile:1
 FROM test_pseudo_fs
+
+ARG ENABLE_FIFO_LOGGER=false
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
 COPY --chmod=0644 fs_api_proxy/http_api_gateway/tests/functional/stub_provider/server.py /routing-provider.py
 USER nobody
 ENTRYPOINT ["python3", "/routing-provider.py"]

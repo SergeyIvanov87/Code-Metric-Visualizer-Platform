@@ -12,6 +12,9 @@ RUN git clone https://github.com/SergeyIvanov87/pmccabe_visualizer.git && git cl
 
 FROM alpine:3.20.6
 
+ARG ENABLE_FIFO_LOGGER=true
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
+
 WORKDIR /package
 ARG SCRIPT_GEN_LOC=services
 

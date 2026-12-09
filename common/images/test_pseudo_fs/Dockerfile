@@ -2,6 +2,9 @@
 
 FROM alpine:3.20.6
 
+ARG ENABLE_FIFO_LOGGER=false
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
+
 WORKDIR tests
 
 # install app dependencies

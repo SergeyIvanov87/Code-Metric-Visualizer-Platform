@@ -41,6 +41,18 @@ Launching depends on [observable_project_version_control](../observable_project_
 
 `docker run -it --name cc-visualizer --volumes-from vcs-project cc-visualizer:latest`
 
+## FIFO request logging
+
+Generated executors read `ENABLE_FIFO_LOGGER` when they run. The cyclomatic
+complexity image defaults to `true`. Other images default to `false`.
+Use `environment: { ENABLE_FIFO_LOGGER: "false" }` in Compose to disable
+logging at runtime, or `build.args` to change the image default.
+
+The values `1`, `true` (case-insensitive), and an explicitly empty value enable
+logging. An unset variable or any other value disables it. The executor sends
+the record to the local syslog socket. The cyclomatic complexity image supplies
+the rsyslog configuration for local files and container stdout.
+
 # Testing the container
 
 ### Standalone container functional test

@@ -1,5 +1,8 @@
 # syntax=docker/dockerfile:1
 FROM test_pseudo_fs
+
+ARG ENABLE_FIFO_LOGGER=false
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
 COPY --chmod=0644 fs_api_proxy/http_api_gateway/controller.py /gateway-controller.py
 RUN mkdir -p /var/lib/http-api-gateway && chown nobody:nobody /var/lib/http-api-gateway
 USER nobody
