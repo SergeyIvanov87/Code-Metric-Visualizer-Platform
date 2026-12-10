@@ -26,7 +26,6 @@ services:
     volumes:
       - fs-api:/api
       - documents:/mnt/file_storage
-      - dispatcher-config:/etc/dispatcher
     networks: [backend]
     restart: unless-stopped
     healthcheck:
@@ -39,21 +38,36 @@ services:
     environment:
       VECTORDB_HOST: rag-db
       VECTORDB_PORT: 8000
-      AI_AGENT_INFERENCE_CONFIG: /config/inference.cpu.json
     depends_on:
       api-init: {condition: service_completed_successfully}
       rag-db: {condition: service_healthy}
       docs-dispatcher: {condition: service_healthy}
+      file-uploader: {condition: service_started}
     volumes:
       - fs-api:/api
-      - models:/assets/models
-      - agent-work:/mnt
       - agent-rag:/assets/rag
-      - agent-package:/package
+    tmpfs: ["/mnt:uid=1501,gid=23456,mode=0770"]
     networks: [backend]
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "test -s /api/api.pmccabe_collector.restapi.org/ai_agent/README-API-STATISTIC.md"]
+      interval: 10s
+      retries: 30
+      start_period: 30s
+  ai-chat-agent:
+    image: persistent-rag/chat-agent:${LLM_BACKEND:-cpu}
+    environment:
+      AI_AGENT_INFERENCE_CONFIG: /config/inference.${LLM_BACKEND:-cpu}.json
+    depends_on:
+      ai-agent: {condition: service_healthy}
+    volumes:
+      - fs-api:/api
+      - models:/assets/models
+    tmpfs: ["/mnt:uid=1501,gid=23456,mode=0770"]
+    networks: [backend]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /api/api.pmccabe_collector.restapi.org/ai_chat_agent/README-API-STATISTIC.md"]
       interval: 10s
       retries: 30
       start_period: 30s
@@ -74,7 +88,7 @@ services:
       FLASK_RUN_HOST: 0.0.0.0
     depends_on:
       api-init: {condition: service_completed_successfully}
-      ai-agent: {condition: service_healthy}
+      ai-chat-agent: {condition: service_healthy}
       file-uploader: {condition: service_started}
     volumes: ["fs-api:/api"]
     ports: ["5000:5000"]
@@ -93,7 +107,7 @@ services:
       HTTP_BIND: 0.0.0.0:8081
       MAIN_MENU_PATH: /api.pmccabe_collector.restapi.org
     depends_on:
-      ai-agent: {condition: service_healthy}
+      ai-chat-agent: {condition: service_healthy}
       file-uploader: {condition: service_started}
     volumes: ["fs-api:/api"]
     expose: ["8081"]
@@ -141,10 +155,7 @@ volumes:
     name: ${FS_API_VOLUME:-persistent-rag-api}
   rag-db: {}
   documents: {}
-  dispatcher-config: {}
   models: {}
-  agent-work: {}
   agent-rag: {}
-  agent-package: {}
   file-uploads: {}
   http-api-gateway-config: {}

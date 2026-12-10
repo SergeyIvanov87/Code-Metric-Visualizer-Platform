@@ -3,7 +3,7 @@ set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 # Some Compose versions return success on wait timeout during restart loops.
 # Independently verify actual health before allowing any API queries.
-docker compose -f "$HERE/compose-test-functional.yml" up -d --no-build --wait --wait-timeout 900 rag
+docker compose -f "$HERE/../../compose.yaml" up -d --no-build --wait --wait-timeout 900 rag
 check_health() {
     compose_file=$1
     service=$2
@@ -19,8 +19,8 @@ check_health() {
         return 1
     fi
 }
-check_health "$HERE/compose-test-functional.yml" rag
-for service in rag-db docs-dispatcher ai-agent rest-api ai-agent-http-ambassador http-api-gateway-controller; do
+check_health "$HERE/../../compose.yaml" rag
+for service in rag-db docs-dispatcher ai-agent ai-chat-agent rest-api ai-agent-http-ambassador http-api-gateway-controller; do
     check_health "$HERE/../../stack.yaml" "$service"
 done
 for service in file-uploader http-api-gateway; do

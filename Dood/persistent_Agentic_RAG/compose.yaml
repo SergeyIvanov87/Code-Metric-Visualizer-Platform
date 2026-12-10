@@ -24,12 +24,17 @@ services:
     security_opt: [no-new-privileges:true]
   rag:
     image: persistent-rag/controller:local
-    build: .
+    build:
+      context: .
+      args:
+        LLM_BACKEND: ${LLM_BACKEND:-cpu}
     environment:
       DOCKER_HOST: tcp://socket-proxy:2375
       NO_PROXY: socket-proxy,localhost,127.0.0.1
       no_proxy: socket-proxy,localhost,127.0.0.1
       FS_API_VOLUME: ${FS_API_VOLUME:-persistent-rag-api}
+      INTEL_RENDER_DEVICE: ${INTEL_RENDER_DEVICE:-/dev/dri/renderD128}
+      INTEL_RENDER_GID: ${INTEL_RENDER_GID:-}
     depends_on: [socket-proxy]
     networks: [control]
     restart: unless-stopped

@@ -1,6 +1,9 @@
 *
 !Dockerfile
 !images.tar
+!llm-backend
 !stack.yaml
+!stack.nvidia.yaml
+!stack.intel.yaml
 !entrypoint.sh
 !chroma.yaml
