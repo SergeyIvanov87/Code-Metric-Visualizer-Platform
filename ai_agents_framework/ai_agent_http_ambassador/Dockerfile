@@ -1,5 +1,8 @@
 # syntax=docker/dockerfile:1
 FROM python:3.12-slim
+
+ARG ENABLE_FIFO_LOGGER=false
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
 WORKDIR /app
 COPY ai_agents_framework/ai_agent_http_ambassador/requirements.txt .
 RUN --mount=type=secret,id=proxy_ca \

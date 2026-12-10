@@ -12,6 +12,9 @@ RUN git clone https://github.com/SergeyIvanov87/pmccabe_visualizer.git && git cl
 
 FROM alpine:3.20.6
 
+ARG ENABLE_FIFO_LOGGER=true
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
+
 WORKDIR /package
 ARG SCRIPT_GEN_LOC=services
 
@@ -19,7 +22,7 @@ ARG SCRIPT_GEN_LOC=services
 RUN apk add --no-cache coreutils python3 dos2unix
 RUN apk add --no-cache inotify-tools bash
 RUN apk add --no-cache busybox-openrc alpine-conf doas
-RUN apk add --no-cache perl
+RUN apk add --no-cache perl rsyslog
 
 COPY --from=build /usr/bin/pmccabe /usr/bin/pmccabe
 RUN mkdir pmccabe_visualizer && mkdir FlameGraph && mkdir -p /opt
@@ -37,6 +40,7 @@ EOF
 
 COPY ["cyclomatic_complexity/*.sh", "cyclomatic_complexity/*.py", "cyclomatic_complexity/$SCRIPT_GEN_LOC/*.sh", "/package/"]
 COPY cyclomatic_complexity/API /package/API
+COPY --chmod=0644 common/configs/rsyslog/rsyslog.conf /etc/rsyslog-fifo.conf
 
 RUN dos2unix /package/*
 

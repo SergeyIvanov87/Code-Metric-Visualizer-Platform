@@ -1,6 +1,9 @@
 # syntax=docker/dockerfile:1.3-labs
 
 FROM alpine:3.20.6
+
+ARG ENABLE_FIFO_LOGGER=false
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
 WORKDIR package
 ARG SCRIPT_GEN_LOC=services
 

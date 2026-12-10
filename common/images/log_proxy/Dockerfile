@@ -1,4 +1,7 @@
 FROM envoyproxy/envoy:dev-5451efd9b8f8a444431197050e45ba974ed4e9d8
+
+ARG ENABLE_FIFO_LOGGER=false
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
 RUN apt-get update && apt-get install -y openssh-client sshpass curl dos2unix
 
 COPY common/images/log_proxy/envoy.yaml /etc/envoy/envoy.yaml

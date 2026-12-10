@@ -1,5 +1,7 @@
 #!/bin/bash
 
+INIT_TIMESTAMP=$(date -u +%Y%m%dT%H%M%S%NZ)
+
 export WORK_DIR=${1}
 export INITIAL_PROJECT_LOCATION=${2}
 export OPT_DIR=${3}
@@ -7,13 +9,23 @@ export SHARED_API_DIR=${4}
 export PYTHONPATH="${3}:${3}/modules"
 
 export MAIN_SERVICE_NAME=api.pmccabe_collector.restapi.org
+export MICROSERVICE_NAME=${MICROSERVICE_NAME:-cyclomatic_complexity}
+export SERVICE_SHARED_API_PATH="${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/cyclomatic_complexity"
 
 export INNER_API_SCHEMA_DIR=${WORK_DIR}/API
 
-README_FILE_PATH=${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/cyclomatic_complexity/README-API-STATISTIC.md
+README_FILE_PATH=${SERVICE_SHARED_API_PATH}/README-API-STATISTIC.md
 
 # use source this script as fast way to setup environment for debugging
-echo -e "export WORK_DIR=${WORK_DIR}\nexport INITIAL_PROJECT_LOCATION=${INITIAL_PROJECT_LOCATION}\nexport OPT_DIR=${OPT_DIR}\nexport SHARED_API_DIR=${SHARED_API_DIR}\nexport MAIN_SERVICE_NAME=${MAIN_SERVICE_NAME}\nexport INNER_API_SCHEMA_DIR=${INNER_API_SCHEMA_DIR}\nexport PYTHONPATH=${PYTHONPATH}" > ${WORK_DIR}/env.sh
+echo "export WORK_DIR=${WORK_DIR}
+export INITIAL_PROJECT_LOCATION=${INITIAL_PROJECT_LOCATION}
+export OPT_DIR=${OPT_DIR}
+export SHARED_API_DIR=${SHARED_API_DIR}
+export MAIN_SERVICE_NAME=${MAIN_SERVICE_NAME}
+export INNER_API_SCHEMA_DIR=${INNER_API_SCHEMA_DIR}
+export PYTHONPATH=${PYTHONPATH}
+export MICROSERVICE_NAME=${MICROSERVICE_NAME@Q}
+export SERVICE_SHARED_API_PATH=${SERVICE_SHARED_API_PATH@Q}" > "${WORK_DIR}/env.sh"
 
 source ${OPT_DIR}/shell_utils/init_utils.sh
 
@@ -35,19 +47,31 @@ ${OPT_DIR}/api_management.py ${INNER_API_SCHEMA_DIR} ${MAIN_SERVICE_NAME} ${SHAR
 API_MANAGEMENT_PID=$!
 
 declare -A SERVICE_WATCH_PIDS
+RSYSLOG_PID=
 termination_handler(){
-    #trap - SIGTERM
+    local status=$1
+    trap - EXIT
     rm -f ${README_FILE_PATH}
     gracefull_shutdown SERVICE_WATCH_PIDS ${API_MANAGEMENT_PID}
-    exit 0
+    if [[ -n ${RSYSLOG_PID} ]]; then
+        doas -u root kill -TERM "${RSYSLOG_PID}" 2>/dev/null || true
+        wait "${RSYSLOG_PID}" || true
+    fi
+    exit "${status}"
 }
-trap "termination_handler" SIGHUP SIGQUIT SIGABRT SIGKILL SIGALRM SIGTERM EXIT
+trap 'termination_handler 0' SIGHUP SIGQUIT SIGABRT SIGALRM SIGTERM
+trap 'termination_handler "$?"' EXIT
 
 # TODO consider use launch_inner_api_services!
 ${OPT_DIR}/build_api_executors.py ${INNER_API_SCHEMA_DIR} ${WORK_DIR} -o ${WORK_DIR}
 ${OPT_DIR}/build_api_services.py ${INNER_API_SCHEMA_DIR} ${WORK_DIR} -o ${WORK_DIR}/services
 doas -u root env PYTHONPATH=${PYTHONPATH} SHARED_API_DIR=${SHARED_API_DIR} MAIN_SERVICE_NAME=${MAIN_SERVICE_NAME} ${OPT_DIR}/build_api_pseudo_fs.py ${INNER_API_SCHEMA_DIR} ${SHARED_API_DIR}
-doas -u root chown -R $USER:$GROUPNAME ${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/cyclomatic_complexity
+doas -u root chown -R $USER:$GROUPNAME "${SERVICE_SHARED_API_PATH}"
+
+if source "${OPT_DIR}/shell_utils/rsyslog.sh"; then
+    launch_instance RSYSLOG_PID "${SERVICE_SHARED_API_PATH}/logs/fifo_${INIT_TIMESTAMP}.log" "${WORK_DIR}/rsyslog-fifo.conf"
+fi
+
 #${OPT_DIR}/make_api_readme.py ${INNER_API_SCHEMA_DIR} > ${README_FILE_PATH}
 #chmod g+rw ${README_FILE_PATH}
 #${OPT_DIR}/make_api_readme.py ${INNER_API_SCHEMA_DIR}  | ( umask 0033; cat >> ${README_FILE_PATH} )

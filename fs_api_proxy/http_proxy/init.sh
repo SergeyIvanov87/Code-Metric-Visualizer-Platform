@@ -5,6 +5,8 @@ export OPT_DIR=${2}
 export PYTHONPATH="${2}:${2}/modules"
 export SHARED_API_DIR=${3}
 export MAIN_SERVICE_NAME=api.pmccabe_collector.restapi.org
+export MICROSERVICE_NAME=${MICROSERVICE_NAME:-http-proxy}
+export SERVICE_SHARED_API_PATH="${SHARED_API_DIR}/${MAIN_SERVICE_NAME}"
 
 # start & activate syslogd
 doas -u root rc-status
@@ -13,7 +15,13 @@ doas -u root rc-service syslog start
 doas -u root rc-service syslog status
 
 # use source this script as fast way to setup environment for debugging
-echo -e "export WORK_DIR=${WORK_DIR}\nexport OPT_DIR=${OPT_DIR}\nexport SHARED_API_DIR=${SHARED_API_DIR}\nexport MAIN_SERVICE_NAME=${MAIN_SERVICE_NAME}\nexport PYTHONPATH=${PYTHONPATH}" > ${WORK_DIR}/env.sh
+echo "export WORK_DIR=${WORK_DIR}
+export OPT_DIR=${OPT_DIR}
+export SHARED_API_DIR=${SHARED_API_DIR}
+export MAIN_SERVICE_NAME=${MAIN_SERVICE_NAME}
+export PYTHONPATH=${PYTHONPATH}
+export MICROSERVICE_NAME=${MICROSERVICE_NAME@Q}
+export SERVICE_SHARED_API_PATH=${SERVICE_SHARED_API_PATH@Q}" > "${WORK_DIR}/env.sh"
 
 source ${OPT_DIR}/shell_utils/init_utils.sh
 
@@ -41,8 +49,8 @@ fi
 
 echo -e "${Blue}Waiting for UPSTREAM_SERVICE: ${BBlue}${UPSTREAM_SERVICE}${Color_Off}"
 SESSION_ID="`hostname`_watchdog"
-pipe_in="${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/${UPSTREAM_SERVICE}/unmet_dependencies/GET/exec"
-pipe_out="${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/${UPSTREAM_SERVICE}/unmet_dependencies/GET/result.json_${SESSION_ID}"
+pipe_in="${SERVICE_SHARED_API_PATH}/${UPSTREAM_SERVICE}/unmet_dependencies/GET/exec"
+pipe_out="${SERVICE_SHARED_API_PATH}/${UPSTREAM_SERVICE}/unmet_dependencies/GET/result.json_${SESSION_ID}"
 
 declare -A SERVICE_QUERY_WATCH_PIDS
 declare -A API_MANAGEMENT_PIDS
@@ -223,7 +231,7 @@ while [ ${API_UPDATE_EVENT_TIMEOUT_COUNTER} != ${API_UPDATE_EVENT_TIMEOUT_LIMIT}
         ./build_proxy_services.py "${service}" -os "${service}/generated" -oe "${service}/exec_generated"
 #        ${OPT_DIR}/build_api_pseudo_fs.py "${service}" ${SHARED_API_DIR}
         doas -u root env PYTHONPATH=${PYTHONPATH} SHARED_API_DIR=${SHARED_API_DIR} MAIN_SERVICE_NAME=${MAIN_SERVICE_NAME} ${OPT_DIR}/build_api_pseudo_fs.py ${service} ${SHARED_API_DIR}
-        doas -u root chown -R $USER:$GROUPNAME ${SHARED_API_DIR}/${MAIN_SERVICE_NAME}/`basename ${service}`
+        doas -u root chown -R $USER:$GROUPNAME ${SERVICE_SHARED_API_PATH}/`basename ${service}`
 
         # for each 'service' launch all its query-servers
         launch_fs_api_services SERVICE_QUERY_WATCH_PIDS "${service}/generated"

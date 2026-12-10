@@ -2,6 +2,9 @@
 
 FROM test_pseudo_fs
 
+ARG ENABLE_FIFO_LOGGER=false
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
+
 RUN apk add --no-cache inotify-tools alpine-conf doas py3-requests curl
 
 RUN mkdir /package

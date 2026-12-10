@@ -8,6 +8,8 @@ export PYTHONPATH="${OPT_DIR}:${OPT_DIR}/modules"
 export MAIN_SERVICE_NAME=api.pmccabe_collector.restapi.org
 export MICROSERVICE_NAME=${MICROSERVICE_NAME:-file-uploader}
 
+echo "export MICROSERVICE_NAME=${MICROSERVICE_NAME@Q}" > "${WORK_DIR}/env.sh"
+
 source "${OPT_DIR}/shell_utils/init_utils.sh"
 "${OPT_DIR}/canonize_internal_api.py" "${WORK_DIR}/API" "${MAIN_SERVICE_NAME}/${MICROSERVICE_NAME}"
 "${OPT_DIR}/api_management.py" "${WORK_DIR}/API" "${MAIN_SERVICE_NAME}" "${SHARED_API_DIR}" &

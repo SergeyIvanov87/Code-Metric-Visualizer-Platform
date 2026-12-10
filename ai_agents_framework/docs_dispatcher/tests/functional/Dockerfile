@@ -1,5 +1,8 @@
 FROM test_pseudo_fs
 
+ARG ENABLE_FIFO_LOGGER=false
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
+
 RUN --mount=type=secret,id=proxy_ca,mode=0444 \
     /usr/local/bin/with-proxy-ca.sh apk add --no-cache py3-setuptools
 

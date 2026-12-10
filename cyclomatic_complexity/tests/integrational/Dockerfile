@@ -1,5 +1,8 @@
 FROM test_pseudo_fs
 
+ARG ENABLE_FIFO_LOGGER=false
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
+
 COPY cyclomatic_complexity/API /API
 COPY common/API /API/deps
 COPY cyclomatic_complexity/API /API/deps/cyclomatic_complexity

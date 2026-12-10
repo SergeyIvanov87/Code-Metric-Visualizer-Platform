@@ -1,5 +1,8 @@
 FROM streaming_file_uploader
 
+ARG ENABLE_FIFO_LOGGER=false
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
+
 # Install test dependencies as root rather than the inherited service user.
 USER root
 RUN apk add --no-cache py3-pytest

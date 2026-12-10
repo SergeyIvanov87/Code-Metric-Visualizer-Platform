@@ -10,6 +10,9 @@ common/**
 !common/modules/**
 !common/shell_utils/
 !common/shell_utils/**
+!common/configs/
+!common/configs/rsyslog/
+!common/configs/rsyslog/rsyslog.conf
 !common/api_management.py
 !common/build_api_executors.py
 !common/build_api_services.py

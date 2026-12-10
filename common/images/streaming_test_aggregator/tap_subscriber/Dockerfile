@@ -1,5 +1,8 @@
 FROM python:3.12-slim
 
+ARG ENABLE_FIFO_LOGGER=false
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
+
 RUN python3 -m pip install --no-cache-dir \
     xds-protos==1.83.1 \
     confluent-kafka==2.11.1

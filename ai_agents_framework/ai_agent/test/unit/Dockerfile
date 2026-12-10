@@ -1,5 +1,8 @@
 FROM python:3.12-slim
 
+ARG ENABLE_FIFO_LOGGER=false
+ENV ENABLE_FIFO_LOGGER=${ENABLE_FIFO_LOGGER}
+
 COPY --chmod=0755 common/proxy_setup_image_helpers/with-proxy-ca.sh /usr/local/bin/with-proxy-ca.sh
 WORKDIR /tests
 COPY common/modules /opt/modules
