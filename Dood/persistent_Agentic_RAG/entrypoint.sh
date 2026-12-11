@@ -21,9 +21,12 @@ cleanup() {
 trap 'exit 0' TERM INT
 trap cleanup EXIT
 attempt=0
-until docker version >/dev/null 2>&1; do
+until daemon_status=$(docker version --format '{{.Server.Version}}' 2>&1); do
     attempt=$((attempt + 1))
-    [ "$attempt" -lt 60 ] || { echo 'Socket proxy unavailable' >&2; exit 1; }
+    if [ "$attempt" -ge 60 ]; then
+        printf '%s\n' "Cannot reach the Docker daemon through $DOCKER_HOST." "$daemon_status" >&2
+        exit 1
+    fi
     sleep 1 & wait $!
 done
 docker load -i "$STACK_DIR/images.tar"

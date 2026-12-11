@@ -1,8 +1,11 @@
 #!/bin/sh
 set -eu
+# Find the launcher directory and repository root, even when called from elsewhere.
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH= cd -- "$HERE/../.." && pwd)
 
+# Use the bundled Compose file unless the caller supplies files via COMPOSE_FILE.
+# "$@" passes every argument through as a separate word.
 compose() {
     if [ -z "${COMPOSE_FILE:-}" ]; then
         set -- -f "$HERE/compose.yaml" "$@"
@@ -10,23 +13,38 @@ compose() {
     docker compose "$@"
 }
 
+# Ask Compose to merge overrides and expand variables first. Its rendered YAML
+# uses consistent indentation, so sed can isolate the rag service and its build
+# arguments before grep looks for the two settings the launcher needs.
 read_controller_settings() {
-    config=$(compose config --format json rag)
-    settings=$(printf '%s\n' "$config" | python3 -c '
-import json
-import sys
+    config=$(compose config rag)
+    controller=$(printf '%s\n' "$config" |
+        sed -n '/^services:$/,/^[^ ]/p' |
+        sed -n '/^  rag:$/,/^  [^ ]/p')
+    build_args=$(printf '%s\n' "$controller" |
+        sed -n '/^    build:$/,/^    [^ ]/p' |
+        sed -n '/^      args:$/,/^      [^ ]/p')
+    backend_line=$(printf '%s\n' "$build_args" | grep '^        LLM_BACKEND: ' || true)
+    image_line=$(printf '%s\n' "$controller" | grep '^    image: ' || true)
 
-controller = json.load(sys.stdin)["services"]["rag"]
-backend = controller["build"]["args"]["LLM_BACKEND"]
-if backend not in ("cpu", "nvidia", "intel"):
-    sys.exit(f"Unsupported LLM_BACKEND: {backend}. Expected cpu, nvidia, or intel.")
-print(backend, controller["image"])
-')
-    read -r backend controller_image <<EOF
-$settings
-EOF
+    # "#*: " removes the YAML key and the space after the colon.
+    backend=${backend_line#*: }
+    controller_image=${image_line#*: }
+    # Compose quotes image names that YAML could mistake for numbers or booleans.
+    controller_image=${controller_image#\"}
+    controller_image=${controller_image%\"}
+    case "$backend" in
+        cpu|nvidia|intel) ;;
+        *) echo "Unsupported LLM_BACKEND: ${backend:-missing}. Expected cpu, nvidia, or intel." >&2; exit 2 ;;
+    esac
+    if [ -z "$controller_image" ]; then
+        echo 'Set an image name for the rag service in Compose.' >&2
+        exit 2
+    fi
 }
 
+# Run docker build with the caller's arguments. If supplied, mount the proxy CA
+# as a BuildKit secret so Dockerfiles can use it without storing it in an image.
 build_image() {
     if [ -n "${PROXY_CA_FILE:-}" ]; then
         set -- --secret "id=proxy_ca,src=$PROXY_CA_FILE" "$@"
@@ -34,8 +52,13 @@ build_image() {
     docker build "$@"
 }
 
+# Build the sibling images, save them in an archive, and bake the archive and
+# the selected backend into the controller. Parentheses give this function its
+# own shell so its cleanup trap and temporary arguments stay local to the build.
 build() (
-    # The archive and its backend marker are shared by builds from this folder.
+    # File descriptor 9 opens this directory below. flock waits for any other
+    # launcher building here to finish before we write the shared archive and
+    # backend marker. The lock is released when this build shell exits.
     flock 9
     [ -d "$ROOT/ai_agents_framework" ] || {
         echo 'Build requires this folder at Dood/persistent_Agentic_RAG in the source repository.' >&2
@@ -73,6 +96,8 @@ build() (
     compose build rag
 ) 9< "$HERE"
 
+# The first argument selects a command and defaults to up. On up, check the
+# image label so a backend change triggers a rebuild before Compose starts it.
 case "${1:-up}" in
     build) read_controller_settings; build ;;
     up)

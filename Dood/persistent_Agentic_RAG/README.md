@@ -6,7 +6,7 @@ From the repository root, run:
 ./Dood/persistent_Agentic_RAG/launch.sh
 ```
 
-Requires Docker Engine with BuildKit/buildx, Compose v2 with `up --wait`, Linux/amd64, Python 3 and `flock` for the launcher, and enough disk and memory for the chosen inference backend. The first launch builds and bundles the framework images in the controller. Builds require Internet access.
+Requires Docker Engine with BuildKit/buildx, Compose v2 with `up --wait`, Linux/amd64, `flock` for the launcher, and enough disk and memory for the chosen inference backend. The first launch builds and bundles the framework images in the controller. Builds require Internet access.
 
 Set `FS_API_VOLUME` to share a specific Docker named volume for the filesystem API.
 
@@ -16,11 +16,69 @@ FS_API_VOLUME=my-filesystem-api ./Dood/persistent_Agentic_RAG/launch.sh
 
 The default is `persistent-rag-api`. Docker reuses that volume if it exists and creates it otherwise. Use the same setting for later commands. Mount the named volume in filesystem API consumers at `/api`. Application paths start at `/api/api.pmccabe_collector.restapi.org/`. The initializer gives shared group 23456 write access to the volume root.
 
+The socket proxy mounts `/var/run/docker.sock` by default. If your local Docker daemon uses a different Unix socket, set `DOCKER_SOCKET_PATH` to its absolute filesystem path. Use the same value for later launcher commands. A 503 from the proxy means it could not connect to its Docker backend. Check that the selected path is a socket on the Docker host and that the proxy can access it.
+
+```sh
+docker_endpoint=${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}
+# For a local unix:// endpoint, strip the scheme to get the socket path.
+DOCKER_SOCKET_PATH="${docker_endpoint#unix://}" ./Dood/persistent_Agentic_RAG/launch.sh up
+```
+
 ```sh
 ./Dood/persistent_Agentic_RAG/launch.sh build # rebuild after source changes
 ./Dood/persistent_Agentic_RAG/launch.sh logs
 ./Dood/persistent_Agentic_RAG/launch.sh down
 ```
+
+## How DooD builds and starts PA_RAG
+
+Docker-out-of-Docker (DooD) means that a container uses the host's existing Docker daemon to launch other containers. In PA_RAG, that container is the **controller**. It carries the application images and the instructions for starting them. The application containers run alongside the controller on the same host.
+
+### 1. Start with the source repository
+
+Run an explicit build from the repository root.
+
+```sh
+./Dood/persistent_Agentic_RAG/launch.sh build
+```
+
+The launcher asks Compose to merge the base configuration with any overrides and expand variables. It reads two settings from the `rag` service, which is the controller.
+
+- `image` gives the finished controller its image name and tag. The default is `persistent-rag/controller:local`.
+- `LLM_BACKEND` selects how to build `ai_chat_agent`. It defaults to `cpu` and also accepts `nvidia` and `intel`.
+
+### 2. Build the application images
+
+The launcher builds `ai_agent` for ingestion and retrieval, `ai_chat_agent` for LLM inference, and the supporting images for document storage, Chroma, uploads, REST, and HTTP routing. It also pulls Envoy.
+
+`LLM_BACKEND` sets the build options for the chat image. For example, an NVIDIA build compiles the chat image with CUDA support and packages the matching inference configuration. While the launcher assembles the package, `flock` makes a second build from the same directory wait so the two builds can safely share the same output paths.
+
+### 3. Package everything into the controller
+
+The launcher saves the application images into `images.tar`. The DooD Dockerfile copies that archive, the internal Compose files, the startup script, and a record of the selected backend into the controller image. The controller image now carries the whole application stack. The Qwen and embedding model weights download separately on first use.
+
+### 4. Start the controller and let it launch the stack
+
+```sh
+./Dood/persistent_Agentic_RAG/launch.sh up
+```
+
+The launcher checks whether the local controller image matches the requested backend and builds it if needed. The outer Compose file starts the Docker socket proxy and waits for it to reach the daemon before starting the controller. The controller sends its Docker requests through that proxy.
+
+```mermaid
+flowchart LR
+    C["PA_RAG controller"] --> P["Docker socket proxy"]
+    P --> D["Host Docker daemon"]
+    D --> S["Application containers"]
+```
+
+The controller loads the bundled images into the host daemon and applies its internal Compose configuration. That starts the application containers, connects their network, and attaches their storage. Both agents share the filesystem API volume mounted at `/api`. The controller reports ready once the internal stack passes its startup checks.
+
+### 5. Serve requests and preserve data
+
+Clients can reach Envoy on port `8080` or the REST API directly on port `5000`. Uploads go to `ai_agent`, which stores and indexes documents. Chat requests go to `ai_chat_agent`, which retrieves context through the RAG API and uses the LLM to generate an answer.
+
+When you stop the controller, it removes the application containers and their network. The named volumes preserve the documents, Chroma index, and downloaded chat models for the next launch.
 
 ## Choose the chat inference backend
 
