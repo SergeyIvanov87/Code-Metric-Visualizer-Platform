@@ -46,7 +46,8 @@ services:
     volumes:
       - fs-api:/api
       - agent-rag:/assets/rag
-    tmpfs: ["/mnt:uid=1501,gid=23456,mode=0770"]
+    # The filesystem API runs generated executors directly from /mnt/generated.
+    tmpfs: ["/mnt:uid=1501,gid=23456,mode=0770,exec"]
     networks: [backend]
     restart: unless-stopped
     healthcheck:
@@ -63,7 +64,7 @@ services:
     volumes:
       - fs-api:/api
       - models:/assets/models
-    tmpfs: ["/mnt:uid=1501,gid=23456,mode=0770"]
+    tmpfs: ["/mnt:uid=1501,gid=23456,mode=0770,exec"]
     networks: [backend]
     restart: unless-stopped
     healthcheck:
