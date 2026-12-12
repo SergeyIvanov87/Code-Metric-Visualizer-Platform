@@ -19,7 +19,7 @@ WORKDIR /package
 # /package is also the runtime user's home and is replaced by a source-code
 # volume. Do not let stale packages under /package/.local shadow the coherent
 # dependency set installed into /usr/local below.
-ENV PYTHONNOUSERSITE=1
+ENV PYTHONNOUSERSITE=1 PIP_NO_CACHE_DIR=1
 
 RUN --mount=type=secret,id=proxy_ca,mode=0444 <<EOF
     set -e
