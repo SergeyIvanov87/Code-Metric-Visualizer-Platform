@@ -30,6 +30,21 @@ DOCKER_SOCKET_PATH="${docker_endpoint#unix://}" ./Dood/persistent_Agentic_RAG/la
 ./Dood/persistent_Agentic_RAG/launch.sh down
 ```
 
+## Start the controller with direct socket access
+
+`launch-direct.sh` supports the same `build`, `up`, `logs`, and `down` commands as `launch.sh`. It adds `compose.direct.yaml`, which mounts the host Docker socket directly in the controller. This mode requires Docker Compose v2 with `!reset` support. If the stack is already running through the proxy, bring it down with `launch.sh down` before switching.
+
+For a rootless socket at `/run/user/1000/docker.sock`, run the following from the repository root.
+
+```sh
+export DOCKER_SOCKET_PATH=/run/user/1000/docker.sock
+./Dood/persistent_Agentic_RAG/launch-direct.sh up
+./Dood/persistent_Agentic_RAG/launch-direct.sh logs
+./Dood/persistent_Agentic_RAG/launch-direct.sh down
+```
+
+Direct access gives the controller the full Docker API permissions of that daemon. The controller can send commands that create or remove containers even with a read-only socket mount.
+
 ## How DooD builds and starts PA_RAG
 
 Docker-out-of-Docker (DooD) means that a container uses the host's existing Docker daemon to launch other containers. In PA_RAG, that container is the **controller**. It carries the application images and the instructions for starting them. The application containers run alongside the controller on the same host.
