@@ -31,11 +31,14 @@ source ${UTILS}/shell_utils/init_utils.sh
 API_MANAGEMENT_PID=0
 declare -A SERVICE_WATCH_PIDS
 termination_handler(){
+    local status=$?
+    trap - EXIT
     rm -f ${README_FILE_PATH}
     gracefull_shutdown SERVICE_WATCH_PIDS ${API_MANAGEMENT_PID}
-    exit 0
+    exit "$status"
 }
-trap "termination_handler" SIGHUP SIGQUIT SIGABRT SIGKILL SIGALRM SIGTERM EXIT
+trap termination_handler EXIT
+trap 'exit 1' SIGHUP SIGQUIT SIGABRT SIGALRM SIGTERM
 
 echo "Generate Mock API"
 # Own command API, as we must not launch own command services from service_broker

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Record requests instead of running ML inference or a bulk uploader."""
 
+import argparse
 import json
 from pathlib import Path
 import sys
@@ -13,6 +14,13 @@ if Path(sys.argv[0]).name == "rag_add.py":
         sys.exit(0)
     result = {"error_code": -1 if Path(uri).name == "failed.txt" else 0,
               "arguments": arguments, "data": Path(uri).read_text(), "URI": uri}
+elif Path(sys.argv[0]).name == "agentic_rag.py":
+    # Match the chat process's argument parsing without loading an LLM.
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-user_prompt", required=True)
+    parser.add_argument("-db_port", type=int)
+    chat, _ = parser.parse_known_args(arguments)
+    result = {"response": chat.user_prompt, "source_ids": []}
 elif arguments[0] == "rag_bulk_add":
     Path("/api/bulk-arguments.json").write_text(json.dumps(arguments[1:]))
     request = Path(

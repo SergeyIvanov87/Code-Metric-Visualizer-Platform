@@ -9,6 +9,7 @@ import subprocess
 import time
 
 import api_generator
+import chat_api_generator
 from api_fs_args import write_args
 from api_fs_conventions import get_api_request_plain_params
 from api_fs_exec_utils import generate_exec_header, generate_api_node_env_init
@@ -20,8 +21,7 @@ for name in ("rag_add.py", "agentic_rag.py", "stub.py"):
     target = work / name
     shutil.copyfile("/stub.py", target)
     target.chmod(0o755)
-env = dict(os.environ, VECTOR_DB_HOST="stub", VECTOR_DB_PORT="8000",
-           MAIN_SERVICE_NAME="stub", ASSET_MODELS="stub")
+env = dict(os.environ, MAIN_SERVICE_NAME="stub", ASSET_MODELS="stub")
 processes = []
 
 
@@ -44,6 +44,8 @@ for name in ("chat", "rag_add", "rag_bulk_add"):
         if name == "rag_add":
             # Exercise production flag conversion without running ML models.
             api_generator.make_script_rag_add(output, "json")
+        elif name == "chat":
+            chat_api_generator.make_script_chat(output, "json")
         else:
             body = [*generate_exec_header(), *generate_api_node_env_init(),
                     f'"${{WORK_DIR}}/stub.py" {name} "${{IN_SERVER_REQUEST_ARGS[@]}}"']

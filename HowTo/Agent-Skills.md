@@ -15,6 +15,8 @@ Each skill here lives in `.agents/skills/<name>/SKILL.md`. The YAML frontmatter 
 | [http-api-customization](../.agents/skills/http-api-customization/SKILL.md) | HTTP route discovery, gateway precedence and ambassador development |
 | [streaming-ingestion](../.agents/skills/streaming-ingestion/SKILL.md) | File/directory transfers, shared-staging events, sealing, backpressure and cleanup |
 | [agentic-rag-development](../.agents/skills/agentic-rag-development/SKILL.md) | Dispatcher backends, chunk/vector consistency, retrieval and inference configuration |
+| [dood-image-packaging](../.agents/skills/dood-image-packaging/SKILL.md) | Packaging service images into a reusable Docker-out-of-Docker controller |
+| [agentic-rag-dood](../.agents/skills/agentic-rag-dood/SKILL.md) | Building, starting, and verifying the PA_RAG DooD package |
 | [docs-dispatcher](../.agents/skills/docs-dispatcher/SKILL.md) | Backend compositions, access/store schemas, and concrete implementations |
 | [container-test-diagnostics](../.agents/skills/container-test-diagnostics/SKILL.md) | Choosing tests, Compose builds, readiness, aggregation and diagnostics |
 

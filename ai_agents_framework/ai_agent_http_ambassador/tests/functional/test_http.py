@@ -34,6 +34,17 @@ class HTTPUploadTests(unittest.TestCase):
             with self.subTest(action=action), urlopen(BASE + ROOT + f"/{action}/v1") as response:
                 self.assertNotIn(b"preserveOriginal", response.read())
 
+    def test_chat_post_runs_executor_without_vector_database_settings(self):
+        prompt = "Where is the project documentation?"
+        request = Request(
+            BASE + "/api.pmccabe_collector.restapi.org/ai_chat_agent/chat/v1",
+            json.dumps({"-user_prompt": prompt}).encode(),
+            {"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(request, timeout=10) as response:
+            self.assertEqual(json.load(response), {"response": prompt, "source_ids": []})
+
     def test_single_upload_stages_file_and_forces_uri_preservation_policy(self):
         for supplied in ({}, {"preserveOriginal": "1"}, {"-preserveOriginal": "1"}):
             query = urlencode({"filename": 'document "with spaces".txt', **supplied})

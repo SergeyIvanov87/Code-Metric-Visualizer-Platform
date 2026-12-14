@@ -1,0 +1,13 @@
+services:
+  socket-proxy: !reset null
+  rag:
+    depends_on: !reset {}
+    environment:
+      DOCKER_HOST: unix:///var/run/docker.sock
+    volumes:
+      - type: bind
+        source: ${DOCKER_SOCKET_PATH:-/var/run/docker.sock}
+        target: /var/run/docker.sock
+        read_only: true
+        bind:
+          create_host_path: false

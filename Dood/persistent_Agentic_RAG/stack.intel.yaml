@@ -1,0 +1,6 @@
+services:
+  ai-chat-agent:
+    devices:
+      - ${INTEL_RENDER_DEVICE:-/dev/dri/renderD128}:/dev/dri/renderD128
+    group_add:
+      - "${INTEL_RENDER_GID:?Set INTEL_RENDER_GID to the host render device group ID}"
