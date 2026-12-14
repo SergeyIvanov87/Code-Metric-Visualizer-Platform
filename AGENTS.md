@@ -16,6 +16,8 @@ Load only the skills and references needed for the task.
 | Change HTTP discovery, gateway precedence, or add an HTTP ambassador | [http-api-customization](.agents/skills/http-api-customization/SKILL.md) |
 | Change streaming uploads, shared staging, directory events, sealing, or cleanup | [streaming-ingestion](.agents/skills/streaming-ingestion/SKILL.md) |
 | Change document storage, chunk/vector consistency, retrieval, or inference configuration | [agentic-rag-development](.agents/skills/agentic-rag-development/SKILL.md) |
+| Package service images into a Docker-out-of-Docker controller | [dood-image-packaging](.agents/skills/dood-image-packaging/SKILL.md) |
+| Build, run, or troubleshoot the PA_RAG Docker-out-of-Docker package | [agentic-rag-dood](.agents/skills/agentic-rag-dood/SKILL.md) |
 | Change dispatcher backend compositions, access/store schemas, or storage entries | [docs-dispatcher](.agents/skills/docs-dispatcher/SKILL.md) |
 | Select tests or diagnose Compose, readiness, capture, or test aggregation | [container-test-diagnostics](.agents/skills/container-test-diagnostics/SKILL.md) |
 
