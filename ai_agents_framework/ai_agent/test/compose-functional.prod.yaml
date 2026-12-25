@@ -1,5 +1,5 @@
 include:
-  - ../../docs_dispatcher/compose-agent.test.yaml
+  - ../../docs_dispatcher/compose-dependencies.test.yaml
   - ../../../common/images/test_pseudo_fs/compose.yaml
 
 services:
@@ -36,6 +36,33 @@ services:
     volumes:
       - ai_agent_rag_data:/mnt
 
+  ai_agent_docs_dispatcher:
+    extends:
+      file: ../../docs_dispatcher/compose-default.prod.yaml
+      service: docs_dispatcher
+    volumes:
+      - ai_agent_api:/api
+      - ai_agent_dispatcher_config:/etc/dispatcher
+      - ai_agent_document_storage:/mnt/file_storage
+    depends_on:
+      ai_agent_document_storage_permissions:
+        condition: service_healthy
+
+  ai_agent_document_storage_permissions:
+    image: alpine:3.20.6
+    command: >
+      sh -ec "mkdir -p /mnt/file_storage;
+      chmod -R 0777 /mnt/file_storage;
+      touch /tmp/ready;
+      exec tail -f /dev/null"
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 1s
+      timeout: 1s
+      retries: 10
+    volumes:
+      - ai_agent_document_storage:/mnt/file_storage
+
   ai_agent_rag_functional_tester:
     build:
       context: ../../..
@@ -56,3 +83,5 @@ volumes:
   ai_agent_api:
   ai_agent_models:
   ai_agent_rag_data:
+  ai_agent_dispatcher_config:
+  ai_agent_document_storage:

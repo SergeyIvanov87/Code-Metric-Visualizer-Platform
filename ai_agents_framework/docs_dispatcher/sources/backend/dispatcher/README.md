@@ -126,15 +126,11 @@ Settings are copied to `/etc/dispatcher` in the image.
 
 ### Compose integration
 
-The agent includes `compose-agent.yaml` or `compose-agent.test.yaml` from
-`docs_dispatcher`. Stacks that customize dispatcher logging or networking
-extend the dispatcher service and include `compose-dependencies.yaml` or
-`compose-dependencies.test.yaml`. Compose `extends` only copies service
-settings. The include supplies the other services, networks, volumes and secrets.
-`compose-dispatcher-base.yaml` inherits the shared proxy settings and supplies
-the backend selector, credential mounts and readiness check.
+Parent stacks declare the dispatcher service and include its dependencies.
+See [Compose ownership](../../../README.md#compose-ownership) for the service
+contract, examples and test setup.
 
-The packaged RAG stack includes `compose-packaged.yaml`. Its initializer
+The packaged RAG stack includes `compose-dependencies.packaged.yaml`. Its initializer
 generates a password on first launch. Preserve `dispatcher-credentials`,
 `dispatcher-postgres-data` and `documents` together across restarts.
 

@@ -1,0 +1,109 @@
+# Document dispatcher
+
+The dispatcher stores documents and chunks, tracks their metadata and exposes a
+[filesystem API](API/) under `/api/api.pmccabe_collector.restapi.org/ai_agent_rag_dispatcher`.
+Consumers share the API volume and call the dispatcher. Only the dispatcher needs
+access to its metadata database.
+
+## Compose ownership
+
+| Owner | Responsibilities |
+| --- | --- |
+| Parent stack | Dispatcher service name, shared API volume, document and settings mounts, integration networks, logging and startup order of consumers |
+| Dispatcher | Backend selection, database service and health check, credentials, private network, database storage and dispatcher readiness |
+
+Each parent declares its dispatcher service locally. The development and production
+files intentionally repeat these declarations so that the service names, mounts
+and dependencies are visible where the stack is assembled.
+
+Use both Compose directives when adding the dispatcher to a stack.
+
+- `include` imports the dispatcher’s supporting services and top-level resources.
+- `extends` copies the dispatcher service settings into the locally named service.
+  It does not import referenced services, networks, volumes or secrets.
+
+For example, the following configuration uses paths relative to
+[`ai_agent/`](../ai_agent/). Mount the same `api` volume in the consumer.
+
+```yaml
+include:
+  - ../docs_dispatcher/compose-dependencies.yaml
+
+services:
+  rag-doc-storage-dispatcher:
+    extends:
+      file: ../docs_dispatcher/compose-default.prod.yaml
+      service: docs_dispatcher
+    volumes:
+      - api:/api
+      - documents:/mnt/file_storage
+      - settings:/etc/dispatcher
+
+volumes:
+  api:
+  documents:
+  settings:
+```
+
+A consumer that needs the dispatcher at startup can depend on its local service
+name with `condition: service_healthy`. The dispatcher waits for PostgreSQL and
+synchronizes metadata before publishing its API readiness file. The shared
+[service definitions](compose-dispatcher-base.yaml) provide the database
+connection settings and readiness check. Source builds inherit the repository’s
+proxy settings through `proxy-base`.
+
+## Choose a deployment
+
+| Use case | Include | Example parent |
+| --- | --- | --- |
+| Persistent storage | [compose-dependencies.yaml](compose-dependencies.yaml) | [Agent](../ai_agent/compose-default.prod.yaml) |
+| Disposable database with test credentials | [compose-dependencies.test.yaml](compose-dependencies.test.yaml) | [Agent functional tests](../ai_agent/test/compose-functional.prod.yaml) |
+| Prebuilt images and generated credentials | [compose-dependencies.packaged.yaml](compose-dependencies.packaged.yaml) | [Packaged RAG](../../Dood/persistent_Agentic_RAG/stack.yaml) |
+
+The agent test files declare their own volume permissions helper. The packaged
+stack extends `dispatcher-packaged` and supplies the image and shared mounts.
+All included resources share the parent Compose project. Include the dependency
+file once per project.
+
+## Run the dispatcher on its own
+
+Run these commands from the repository root with Docker Compose v2. The
+[production entrypoint](compose-default.prod.yaml) already includes its
+dependencies. It expects an external API volume. For a fresh local setup, create
+it before starting the service.
+
+```sh
+docker volume create api.pmccabe_collector.restapi.org
+file=ai_agents_framework/docs_dispatcher/compose-default.prod.yaml
+docker compose -f "$file" config --quiet
+docker compose -f "$file" up --build --wait
+docker compose -f "$file" ps
+```
+
+For development, [compose-default.dev.yaml](compose-default.dev.yaml) mounts the
+source tree at `/package`. To supply an existing external settings volume at
+`/etc/dispatcher`, use [compose-cfg.prod.yaml](compose-cfg.prod.yaml).
+
+**Before using existing data**, back up the document and database volumes and
+verify the mount at `/mnt/file_storage`. Startup synchronization removes index
+entries for missing files. The bundled credentials are public development
+examples. See the [backend guide](sources/backend/dispatcher/README.md#postgresql)
+for credential overrides, storage and upgrade instructions.
+
+## Validate changes
+
+Run `config --quiet` on each parent you change. To check the agent’s dispatcher
+and its dependencies without starting inference, use a separate test project.
+
+```sh
+file=ai_agents_framework/ai_agent/test/compose-functional.prod.yaml
+docker compose -p dispatcher-check -f "$file" config --quiet
+docker compose -p dispatcher-check -f "$file" up --build --wait ai_agent_docs_dispatcher
+docker compose -p dispatcher-check -f "$file" ps --all
+docker compose -p dispatcher-check -f "$file" down --volumes
+```
+
+Use `down --volumes` only for disposable test projects. The dispatcher has
+separate [unit](compose-unit.test.yaml) and [functional](compose-functional.prod.yaml)
+suites. See the [test guide](sources/backend/dispatcher/README.md#existing-tests)
+for the scenarios they cover.

@@ -23,3 +23,15 @@ services:
       interval: 1s
       timeout: 3s
       retries: 60
+
+  dispatcher-packaged:
+    depends_on:
+      postgres: {condition: service_healthy}
+    volumes:
+      - dispatcher-credentials:/run/secrets:ro
+    networks: [dispatcher-db]
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /api/api.pmccabe_collector.restapi.org/ai_agent_rag_dispatcher/README-API-DOCS-DISPATCHER.md"]
+      interval: 10s
+      retries: 30
+      start_period: 30s

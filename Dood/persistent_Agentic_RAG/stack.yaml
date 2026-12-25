@@ -1,6 +1,6 @@
 name: persistent-rag
 include:
-  - ../../ai_agents_framework/docs_dispatcher/compose-packaged.yaml
+  - ../../ai_agents_framework/docs_dispatcher/compose-dependencies.packaged.yaml
 
 services:
   api-init:
@@ -22,6 +22,16 @@ services:
       timeout: 6s
       retries: 30
       start_period: 30s
+  docs-dispatcher:
+    extends:
+      file: ../../ai_agents_framework/docs_dispatcher/compose-dispatcher-base.yaml
+      service: dispatcher-packaged
+    image: persistent-rag/dispatcher:local
+    depends_on:
+      api-init: {condition: service_completed_successfully}
+    volumes: ["fs-api:/api", "documents:/mnt/file_storage"]
+    networks: [backend]
+    restart: unless-stopped
   ai-agent:
     image: persistent-rag/agent:local
     environment:
@@ -144,6 +154,7 @@ volumes:
   fs-api:
     name: ${FS_API_VOLUME:-persistent-rag-api}
   rag-db: {}
+  documents: {}
   models: {}
   agent-rag: {}
   file-uploads: {}

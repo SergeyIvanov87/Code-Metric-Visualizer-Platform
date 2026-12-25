@@ -80,7 +80,7 @@ A **named volume** is storage managed by Docker. Containers can mount the same n
 | --- | --- | --- |
 | Filesystem API volume | `/api` in API consumers | The shared API directory. Services exchange requests and responses through named pipes, which are filesystem entries that pass data between processes. An external API consumer can mount this same volume at `/api`. |
 | `rag-db` | `/mnt` in Chroma | Chroma's vector index lives at `/mnt/chroma`. |
-| `documents` | `/mnt/file_storage` in the document dispatcher | Stored documents and the dispatcher's SQLite database. |
+| `documents` | `/mnt/file_storage` in the document dispatcher | Stored documents. Preserve this volume with the [dispatcher’s private storage](../../ai_agents_framework/docs_dispatcher/sources/backend/dispatcher/README.md#compose-integration). |
 | `models` | `/assets/models` in `ai_chat_agent` | Downloaded chat model files. |
 | `agent-rag` | `/assets/rag` in `ai_agent` | The RAG service's dedicated assets directory. |
 | `file-uploads` | `/uploads` in the file uploader | The uploader's shared storage with the initialization service, which sets its permissions. |

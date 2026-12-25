@@ -1,5 +1,5 @@
 include:
-  - ../docs_dispatcher/compose-agent.yaml
+  - ../docs_dispatcher/compose-dependencies.yaml
   - ../../common/proxy_setup_image_helpers/compose-proxy-trust.yaml
 
 # use these section of extend the service proxy-base
@@ -42,6 +42,15 @@ services:
     volumes:
       - api.pmccabe_collector.project.ai-agents-framework.rag-vectordb-data:/mnt
 
+  rag-doc-storage-dispatcher:
+    extends:
+      file: ../docs_dispatcher/compose-default.prod.yaml
+      service: docs_dispatcher
+    volumes:
+      - api.pmccabe_collector.restapi.org:/api
+      - api.pmccabe_collector.project.ai-agents-framework.rag-dispatcher.config:/etc/dispatcher
+      - api.pmccabe_collector.project.ai-agents-framework.rag-dispatcher.persistent-store-data:/mnt/file_storage
+
   file-uploader:
     extends:
       file: ../../common/proxy_setup_image_helpers/compose-proxy-args.yaml
@@ -63,6 +72,8 @@ networks:
 
 volumes:
   api.pmccabe_collector.project.ai-agents-framework.rag-vectordb-data:
+  api.pmccabe_collector.project.ai-agents-framework.rag-dispatcher.persistent-store-data:
+  api.pmccabe_collector.project.ai-agents-framework.rag-dispatcher.config:
   api.pmccabe_collector.restapi.org:
     name: api.pmccabe_collector.restapi.org
     external: true

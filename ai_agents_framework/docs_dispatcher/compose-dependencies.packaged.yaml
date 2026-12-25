@@ -33,27 +33,10 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
-  docs-dispatcher:
-    image: persistent-rag/dispatcher:local
-    depends_on:
-      api-init: {condition: service_completed_successfully}
-      postgres: {condition: service_healthy}
-    volumes:
-      - fs-api:/api
-      - documents:/mnt/file_storage
-      - dispatcher-credentials:/run/secrets:ro
-    networks: [backend, dispatcher-db]
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "test -s /api/api.pmccabe_collector.restapi.org/ai_agent_rag_dispatcher/README-API-DOCS-DISPATCHER.md"]
-      interval: 10s
-      retries: 30
-      start_period: 30s
 
 networks:
   dispatcher-db: {internal: true}
 
 volumes:
-  documents: {}
   dispatcher-credentials: {}
   dispatcher-postgres-data: {}
