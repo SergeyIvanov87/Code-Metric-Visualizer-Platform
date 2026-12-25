@@ -2,3 +2,5 @@ images.tar
 images.tar.tmp
 llm-backend
 llm-backend.tmp
+stack.bundle.yaml
+stack.bundle.yaml.tmp

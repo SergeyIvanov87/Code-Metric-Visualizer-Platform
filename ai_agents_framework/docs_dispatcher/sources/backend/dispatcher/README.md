@@ -1,6 +1,7 @@
 # Dispatcher backend composition
 
-`mysql_persistent` is the default backend. Its `MysqlPersistentBackend` implements
+The `postgresql_persistent` backend pairs PostgreSQL with persistent
+file storage. Its `PostgresqlPersistentBackend` implements
 the abstract `Backend` contract and owns the lifecycle of the selected access and
 store implementations; it contains no database, filesystem, or command operations.
 
@@ -10,16 +11,16 @@ store implementations; it contains no database, filesystem, or command operation
 backend/
 ├── dispatcher/                         # configuration, selection, BackendDispatcher
 │   ├── current
-│   └── backends/mysql_persistent.yaml
+│   └── backends/postgresql_persistent.yaml
 ├── interfaces/
 │   ├── backend/interface.py           # abstract Backend contract
 │   ├── access/interface.py            # access contract
 │   ├── schema/record.py                # shared RecordSchema
 │   └── store/interface.py             # backend-neutral storage contract
 ├── interfaces_impl/
-│   ├── access/mysql/                   # MysqlAccessRecordEntry and SQL models
+│   ├── access/postgresql/              # PostgresqlAccessRecordEntry and SQL models
 │   └── store/persistent/               # PersistentStorageRecordEntry
-└── mysql_persistent/backend.py          # concrete MysqlPersistentBackend composition
+└── postgresql_persistent/backend.py    # concrete PostgresqlPersistentBackend composition
 ```
 
 `BackendConfig` is data-only and `load_backend_config()` returns it.
@@ -32,7 +33,7 @@ with BackendDispatcher().get_backend() as backend:
 ```
 
 `get_backend()` validates the selected `Backend` implementation, loads runtime
-options, and delegates to its `create_instance()` factory. `MysqlPersistentBackend`
+options, and delegates to its `create_instance()` factory. `PostgresqlPersistentBackend`
 creates the store and access contexts and yields itself. The context closes the
 database session and disposes its engine on exit. Top-level
 scripts retain argument parsing, JSON/text output, and exit status handling; they
@@ -40,7 +41,7 @@ do not load configuration or know concrete implementations.
 
 There is no `dispatcher/commands` directory, subprocess delegation, or
 `interfaces/store/operations.py` helper layer. Command behavior belongs to the
-two interface implementations. `mysql_persistent` implements the composition factory and owns both lifecycles.
+two interface implementations. `postgresql_persistent` implements the composition factory and owns both lifecycles.
 
 ## Interface responsibilities
 
@@ -49,14 +50,14 @@ two interface implementations. `mysql_persistent` implements the composition fac
 | `AccessRecordEntryInterface` | Create a configured instance, resolve records, create documents, attach chunks, list documents, report document information, delete records, synchronize metadata |
 | `StorageRecordEntryInterface` | Create a configured instance, manage directories and metadata, create documents/chunk placeholders, update chunk bounds, locate chunk data, retrieve documents/chunks |
 
-MySQL access embeds the former CRUD functions as instance methods. There is no
+PostgreSQL access embeds the former CRUD functions as instance methods. There is no
 separate `crud.py` forwarding layer. SQL execution, engine creation, schema
 migration, and credentials remain private to the implementation; the generic
 access contract exposes semantic operations and plain records. Implementation
 utilities used by existing tests, such as rebuilding SQL metadata from a
-directory, remain with MySQL access.
+directory, remain with PostgreSQL access.
 
-Cross-store operations receive the other interface explicitly. MySQL access
+Cross-store operations receive the other interface explicitly. PostgreSQL access
 never imports a concrete store. URI insertion defaults to `preserveOriginal=1`;
 any nonzero value copies the source with `shutil.copyfile()`. Setting it to `0` transfers the
 source into storage using `shutil.move()` (rename when the filesystems permit it).
@@ -117,24 +118,62 @@ Settings are copied to `/etc/dispatcher` in the image.
 - `DISPATCHER_SETTINGS_DIR` selects the settings directory, falling back to the
   bundled settings when unavailable.
 - `DISPATCHER_BACKEND` selects `backends/<name>.yaml` instead of `current`.
-  Compose defaults it to `${DISPATCHER_BACKEND:-mysql_persistent}`.
+  Compose defaults to `postgresql_persistent`. The bundled `current` file uses the same settings.
 - `name` selects the package exporting a concrete `Backend` implementation.
 - `RuntimeConfig` contains only `options` and `spec_path`. All implementation
   settings, including `storage_uri`, are entries in `options`. Only the
   persistent store interprets and requires `storage_uri`.
 
-Bundled options retain these values:
+### Compose integration
 
-- `db_login_secret`: `/run/secrets/backend_mysql_db_login`
-- `db_pwd_secret`: `/run/secrets/backend_mysql_db_password`
-- `mysql_db_uri`: `sqlite:////mnt/file_storage/rag_docs_database.db`
-- `storage_uri`: `/mnt/file_storage`
+Parent stacks declare the dispatcher service and include its dependencies.
+See [Compose ownership](../../../README.md#compose-ownership) for the service
+contract, examples and test setup.
 
-MySQL access also accepts `db_uri`. SQLite does not require credentials. Secret
-names and MySQL protocol names are unchanged; credential source files now live
-under `interfaces_impl/access/mysql/`.
+The packaged RAG stack includes `compose-dependencies.packaged.yaml`. Its initializer
+generates a password on first launch. Preserve `dispatcher-credentials`,
+`dispatcher-postgres-data` and `documents` together across restarts.
+
+### PostgreSQL
+
+The dispatcher Compose files start PostgreSQL 16 on the private
+`dispatcher-db` network. The server stores its data in `dispatcher-postgres-data`.
+The dispatcher waits for PostgreSQL, then synchronizes its metadata index from
+the document volume before opening the API.
+
+```yaml
+name: postgresql_persistent
+db_uri: postgresql://postgres:5432/rag_docs_database
+db_login_secret: /run/secrets/backend_postgresql_db_login
+db_pwd_secret: /run/secrets/backend_postgresql_db_password
+storage_uri: /mnt/file_storage
+```
+
+Set `DISPATCHER_DB_LOGIN_FILE` and `DISPATCHER_DB_PASSWORD_FILE` to private
+credential files before first launch outside local development. The bundled
+credentials are public examples. Both services must be able to read the files.
+The existing Compose secret names remain valid for overrides. PostgreSQL uses
+these credentials to initialize an empty volume. To change the password later,
+update the role in PostgreSQL and the corresponding secret together.
+
+To use a different PostgreSQL endpoint, set `db_uri` in the mounted specification
+to a reachable PostgreSQL URL or `host:port/database`. The role needs permission
+to create tables and sequences. The access layer also accepts `postgresql_db_uri`.
+
+### Upgrading
+
+Stop writes and back up the database and document volume. Use an empty, dedicated
+PostgreSQL database and keep the original document volume at `/mnt/file_storage`.
+Remove any previous backend selector override. Compose selects the PostgreSQL
+specification and the dispatcher adds it to older settings volumes when absent.
+Verify the volume mount before starting. Sync deletes index rows whose files are
+missing. It restores document and chunk IDs from the files and advances the
+sequence beyond those IDs. It does not import rows from the old database.
 
 ## Existing tests
+
+The test stacks start disposable PostgreSQL instances. Each database unit case
+uses a separate schema shared with its dispatcher subprocesses.
 
 Backend cases live under `tests/unit/cases`, registered through
 `tests/unit/Dockerfile` and `init.sh`. URI regression cases also cover metadata/SQL failures and exact byte preservation. Run from the

@@ -1,19 +1,12 @@
 from interfaces_impl.store.persistent import PersistentStorageRecordEntry
-from interfaces_impl.access.mysql import MysqlAccessRecordEntry
+from interfaces_impl.access.postgresql import PostgresqlAccessRecordEntry
 from interfaces.schema import RecordSchema
-from mysql_persistent.backend import MysqlPersistentBackend
+from postgresql_persistent.backend import PostgresqlPersistentBackend
 from pathlib import Path
-
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-
-
-from interfaces_impl.access.mysql.database import Base
-
 
 
 def _db_document(session, content: bytes):
-    access = MysqlAccessRecordEntry(session)
+    access = PostgresqlAccessRecordEntry(session)
     record_id = next(iter(access.create_unique_ids()))
     document = RecordSchema(
         file_uri="/docs/document.txt",
@@ -28,7 +21,7 @@ def _db_document(session, content: bytes):
 
 
 def _db_chunk(session, document_id: int, offset: int, size: int):
-    access = MysqlAccessRecordEntry(session)
+    access = PostgresqlAccessRecordEntry(session)
     record_id = next(iter(access.create_unique_ids()))
     chunk = RecordSchema(
         file_uri="/docs/document.txt",
@@ -59,10 +52,8 @@ def _storage_record(
     (record_dir / "doc_type").write_text("txt" if parent_id == record_id else "")
 
 
-def test_read_ids_reads_document_once_for_document_and_multiple_chunks(tmp_path, monkeypatch):
-    engine = create_engine("sqlite:///:memory:")
-    Base.metadata.create_all(engine)
-    session = sessionmaker(bind=engine)()
+def test_read_ids_reads_document_once_for_document_and_multiple_chunks(tmp_path, monkeypatch, db_session):
+    session = db_session
 
     content = "start α chunk-one middle chunk-two end".encode("utf-8")
     first_chunk = "α chunk-one".encode("utf-8")
@@ -104,8 +95,8 @@ def test_read_ids_reads_document_once_for_document_and_multiple_chunks(tmp_path,
 
     monkeypatch.setattr(Path, "read_bytes", counted_read_bytes)
 
-    backend = MysqlPersistentBackend(
-        access=MysqlAccessRecordEntry(session),
+    backend = PostgresqlPersistentBackend(
+        access=PostgresqlAccessRecordEntry(session),
         store=PersistentStorageRecordEntry(tmp_path),
     )
     assert backend.read_ids([document.id, db_only_chunk.id, storage_only_chunk_id, document.id]) == {
@@ -136,13 +127,9 @@ def test_read_ids_reads_document_once_for_document_and_multiple_chunks(tmp_path,
     }
     assert payload_reads == 1
 
-    session.close()
 
-
-def test_read_ids_reports_missing_inconsistent_and_out_of_bounds_records(tmp_path):
-    engine = create_engine("sqlite:///:memory:")
-    Base.metadata.create_all(engine)
-    session = sessionmaker(bind=engine)()
+def test_read_ids_reports_missing_inconsistent_and_out_of_bounds_records(tmp_path, db_session):
+    session = db_session
 
     content = b"short document"
     document = _db_document(session, content)
@@ -172,8 +159,8 @@ def test_read_ids_reports_missing_inconsistent_and_out_of_bounds_records(tmp_pat
         1,
     )
 
-    backend = MysqlPersistentBackend(
-        access=MysqlAccessRecordEntry(session),
+    backend = PostgresqlPersistentBackend(
+        access=PostgresqlAccessRecordEntry(session),
         store=PersistentStorageRecordEntry(tmp_path),
     )
     result = backend.read_ids([999, inconsistent_chunk.id, out_of_bounds_id])
@@ -188,5 +175,3 @@ def test_read_ids_reports_missing_inconsistent_and_out_of_bounds_records(tmp_pat
     assert "inconsistent" in result[inconsistent_chunk.id]["error_msg"]
     assert result[out_of_bounds_id]["error_code"] == -1
     assert "exceeds parent document size" in result[out_of_bounds_id]["error_msg"]
-
-    session.close()

@@ -1,11 +1,10 @@
-from id_ranges import IdSelection, expand_ids
-
-"""MySQL/SQLite implementation of the database-neutral record access contract."""
+"""PostgreSQL implementation of the database-neutral record access contract."""
 
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterable, Mapping
 
+from id_ranges import IdSelection, expand_ids
 from sqlalchemy import func, text
 
 from interfaces import RuntimeConfig
@@ -15,7 +14,7 @@ from . import database
 from .models import FileRecord
 
 
-class MysqlAccessRecordEntry(AccessRecordEntryInterface):
+class PostgresqlAccessRecordEntry(AccessRecordEntryInterface):
     def __init__(self, session):
         self.session = session
 
@@ -23,14 +22,12 @@ class MysqlAccessRecordEntry(AccessRecordEntryInterface):
     @contextmanager
     def create_instance(cls, config: RuntimeConfig):
         options = config.options
-        db_uri = options.get("mysql_db_uri", options.get("db_uri"))
+        db_uri = options.get("postgresql_db_uri") or options.get("db_uri")
         if not db_uri:
-            raise ValueError("MySQL access requires mysql_db_uri or db_uri")
-        if "sqlite:///" in db_uri:
-            engine = database.create_engine(db_uri)
-        else:
-            engine = database.create_engine(Path(options["db_login_secret"]),
-                                            Path(options["db_pwd_secret"]), db_uri)
+            raise ValueError("PostgreSQL access requires postgresql_db_uri or db_uri")
+        engine = database.create_engine(
+            Path(options["db_login_secret"]), Path(options["db_pwd_secret"]), db_uri
+        )
         try:
             database.initialize_schema(engine)
             with database.create_session(engine) as session:
@@ -66,6 +63,9 @@ class MysqlAccessRecordEntry(AccessRecordEntryInterface):
 
         record_ids = tuple(int(record_id) for record_id in records_by_id)
         try:
+            # Block concurrent ID allocation until the restore and sequence update finish.
+            self.session.execute(text("LOCK TABLE file_records IN SHARE ROW EXCLUSIVE MODE"))
+
             existing_ids = [
                 int(record_id)
                 for (record_id,) in (
@@ -92,6 +92,17 @@ class MysqlAccessRecordEntry(AccessRecordEntryInterface):
                 for record_id, record in records_by_id.items()
             ]
             self.session.add_all(rows)
+            # Explicit IDs bypass BIGSERIAL. Never rewind past previously allocated IDs.
+            self.session.flush()
+            self.session.execute(text("""
+                SELECT setval(seq, max_id)
+                FROM (
+                    SELECT pg_get_serial_sequence('file_records', 'id')::regclass AS seq,
+                           max(id) AS max_id
+                    FROM file_records
+                ) AS restored
+                WHERE max_id > COALESCE(pg_sequence_last_value(seq), 0)
+            """))
             self.session.commit()
         except Exception:
             self.session.rollback()

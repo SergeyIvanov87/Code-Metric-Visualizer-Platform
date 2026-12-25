@@ -1,0 +1,37 @@
+services:
+  postgres-client:
+    extends:
+      file: ../../common/proxy_setup_image_helpers/compose-proxy-args.yaml
+      service: proxy-base
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [default, dispatcher-db]
+    secrets:
+      - source: backend_mysql_db_login
+        target: backend_postgresql_db_login
+      - source: backend_mysql_db_password
+        target: backend_postgresql_db_password
+
+  dispatcher-base:
+    extends:
+      service: postgres-client
+    environment:
+      DISPATCHER_BACKEND: ${DISPATCHER_BACKEND:-postgresql_persistent}
+    healthcheck:
+      test: ["CMD", "test", "-s", "/api/api.pmccabe_collector.restapi.org/ai_agent_rag_dispatcher/README-API-DOCS-DISPATCHER.md"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+  dispatcher-packaged:
+    depends_on:
+      postgres: {condition: service_healthy}
+    volumes:
+      - dispatcher-credentials:/run/secrets:ro
+    networks: [dispatcher-db]
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /api/api.pmccabe_collector.restapi.org/ai_agent_rag_dispatcher/README-API-DOCS-DISPATCHER.md"]
+      interval: 10s
+      retries: 30
+      start_period: 30s

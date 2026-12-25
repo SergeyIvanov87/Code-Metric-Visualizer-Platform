@@ -1,0 +1,18 @@
+services:
+  postgres:
+    extends:
+      file: compose-dependencies.yaml
+      service: postgres
+    volumes:
+      - type: tmpfs
+        target: /var/lib/postgresql/data
+
+networks:
+  dispatcher-db:
+    internal: true
+
+secrets:
+  backend_mysql_db_login:
+    file: tests/backend_mysql_default_user.txt
+  backend_mysql_db_password:
+    file: tests/backend_mysql_default_pwd.txt

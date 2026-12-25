@@ -1,21 +1,17 @@
 from __future__ import annotations
 from interfaces_impl.store.persistent import PersistentStorageRecordEntry
 from interfaces import RuntimeConfig
-from mysql_persistent.backend import MysqlPersistentBackend
+from postgresql_persistent.backend import PostgresqlPersistentBackend
 
 import io
 import base64
 from contextlib import nullcontext
-from interfaces_impl.access.mysql import MysqlAccessRecordEntry
+from interfaces_impl.access.postgresql import PostgresqlAccessRecordEntry
 import json
 from pathlib import Path
 from urllib.parse import quote
 
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-
-from interfaces_impl.access.mysql.database import Base
 
 
 from attach_doc_chunk import main as attach_chunk_main
@@ -24,28 +20,9 @@ from put_doc import main as put_doc_main
 from put_doc_data import main as put_doc_data_main
 
 
-@pytest.fixture()
-def db_engine():
-    engine = create_engine("sqlite:///:memory:")
-    Base.metadata.create_all(bind=engine)
-    return engine
-
-
-@pytest.fixture()
-def db_session(db_engine):
-    TestingSessionLocal = sessionmaker(
-        autoflush=False,
-        autocommit=False,
-        bind=db_engine,
-    )
-    db = TestingSessionLocal()
-    yield db
-    db.close()
-
-
 def _create_parent_document(db_session, storage_root: Path, file_name: str, content: str):
-    access = MysqlAccessRecordEntry(db_session)
-    backend = MysqlPersistentBackend(
+    access = PostgresqlAccessRecordEntry(db_session)
+    backend = PostgresqlPersistentBackend(
         access=access,
         store=PersistentStorageRecordEntry(storage_root),
     )
@@ -58,9 +35,8 @@ def _create_parent_document(db_session, storage_root: Path, file_name: str, cont
     return access.get_records([parent_id])[0]
 
 
-def _mysql_backend_config(tmp_path: Path, storage_root: Path) -> RuntimeConfig:
+def _postgresql_backend_config(tmp_path: Path, storage_root: Path) -> RuntimeConfig:
     return RuntimeConfig(options={"storage_uri": str(storage_root)}, spec_path=tmp_path / "current")
-
 
 
 def test_document_storage_round_trips_metadata_and_doc_type(
@@ -86,18 +62,18 @@ def test_document_storage_round_trips_metadata_and_doc_type(
     )
     monkeypatch.setattr(
         "backend.dispatcher.runtime.load_runtime_config",
-        lambda config=None: _mysql_backend_config(tmp_path, storage_root),
+        lambda config=None: _postgresql_backend_config(tmp_path, storage_root),
     )
     monkeypatch.setattr(
-        "interfaces_impl.access.mysql.MysqlAccessRecordEntry.create_instance",
-        lambda config: nullcontext(MysqlAccessRecordEntry(db_session)),
+        "interfaces_impl.access.postgresql.PostgresqlAccessRecordEntry.create_instance",
+        lambda config: nullcontext(PostgresqlAccessRecordEntry(db_session)),
     )
 
     assert put_doc_data_main() == 0
     result = json.loads(capsys.readouterr().out)
     parent_id = int(result["unique_id"])
 
-    access = MysqlAccessRecordEntry(db_session)
+    access = PostgresqlAccessRecordEntry(db_session)
     records = access.get_all_records()
     assert {int(record.id) for record in records} == {parent_id}
 
@@ -165,7 +141,7 @@ def test_document_storage_round_trips_metadata_and_doc_type(
 
     fallback_uri = tmp_path / "fallback source.txt"
     fallback_uri.write_bytes(b"fallback payload")
-    backend = MysqlPersistentBackend(access=access, store=store)
+    backend = PostgresqlPersistentBackend(access=access, store=store)
     fallback_id = backend.put_doc_by_uri(
         fallback_uri,
         metadata_text="metadata without the reserved key",
@@ -218,13 +194,13 @@ def test_attach_chunk_sets_parent_offset_and_size(monkeypatch, tmp_path, db_sess
             str(metadata_path),
         ],
     )
-    monkeypatch.setattr("backend.dispatcher.runtime.load_runtime_config", lambda config=None: _mysql_backend_config(tmp_path, storage_root))
-    monkeypatch.setattr("interfaces_impl.access.mysql.MysqlAccessRecordEntry.create_instance", lambda config: nullcontext(MysqlAccessRecordEntry(db_session)))
+    monkeypatch.setattr("backend.dispatcher.runtime.load_runtime_config", lambda config=None: _postgresql_backend_config(tmp_path, storage_root))
+    monkeypatch.setattr("interfaces_impl.access.postgresql.PostgresqlAccessRecordEntry.create_instance", lambda config: nullcontext(PostgresqlAccessRecordEntry(db_session)))
 
     assert attach_chunk_main() == 0
     capsys.readouterr()
 
-    records = MysqlAccessRecordEntry(db_session).get_all_records()
+    records = PostgresqlAccessRecordEntry(db_session).get_all_records()
     assert len(records) == 2
 
     chunk = next(record for record in records if record.id != parent.id)
@@ -264,8 +240,8 @@ def test_attach_chunk_rejects_missing_offset(monkeypatch, tmp_path, db_session, 
             str(metadata_path),
         ],
     )
-    monkeypatch.setattr("backend.dispatcher.runtime.load_runtime_config", lambda config=None: _mysql_backend_config(tmp_path, storage_root))
-    monkeypatch.setattr("interfaces_impl.access.mysql.MysqlAccessRecordEntry.create_instance", lambda config: nullcontext(MysqlAccessRecordEntry(db_session)))
+    monkeypatch.setattr("backend.dispatcher.runtime.load_runtime_config", lambda config=None: _postgresql_backend_config(tmp_path, storage_root))
+    monkeypatch.setattr("interfaces_impl.access.postgresql.PostgresqlAccessRecordEntry.create_instance", lambda config: nullcontext(PostgresqlAccessRecordEntry(db_session)))
 
     assert attach_chunk_main() == -1
 
@@ -299,8 +275,8 @@ def test_delete_doc_removes_multiple_documents_and_chunks(
                 str(metadata_path),
             ],
         )
-        monkeypatch.setattr("backend.dispatcher.runtime.load_runtime_config", lambda config=None: _mysql_backend_config(tmp_path, storage_root))
-        monkeypatch.setattr("interfaces_impl.access.mysql.MysqlAccessRecordEntry.create_instance", lambda config: nullcontext(MysqlAccessRecordEntry(db_session)))
+        monkeypatch.setattr("backend.dispatcher.runtime.load_runtime_config", lambda config=None: _postgresql_backend_config(tmp_path, storage_root))
+        monkeypatch.setattr("interfaces_impl.access.postgresql.PostgresqlAccessRecordEntry.create_instance", lambda config: nullcontext(PostgresqlAccessRecordEntry(db_session)))
         assert attach_chunk_main() == 0
 
     second_parent = _create_parent_document(
@@ -309,15 +285,15 @@ def test_delete_doc_removes_multiple_documents_and_chunks(
         "second_parent.txt",
         "klmnopqrst",
     )
-    first_chunk = next((record for record in MysqlAccessRecordEntry(db_session).get_all_records() if record.parent_id == parent.id and record.id != parent.id))
+    first_chunk = next((record for record in PostgresqlAccessRecordEntry(db_session).get_all_records() if record.parent_id == parent.id and record.id != parent.id))
     capsys.readouterr()
     monkeypatch.setattr("sys.argv", [
         "delete_doc.py",
         "-ids",
         f"{parent.id},{first_chunk.id},{second_parent.id},{parent.id}",
     ])
-    monkeypatch.setattr("backend.dispatcher.runtime.load_runtime_config", lambda config=None: _mysql_backend_config(tmp_path, storage_root))
-    monkeypatch.setattr("interfaces_impl.access.mysql.MysqlAccessRecordEntry.create_instance", lambda config: nullcontext(MysqlAccessRecordEntry(db_session)))
+    monkeypatch.setattr("backend.dispatcher.runtime.load_runtime_config", lambda config=None: _postgresql_backend_config(tmp_path, storage_root))
+    monkeypatch.setattr("interfaces_impl.access.postgresql.PostgresqlAccessRecordEntry.create_instance", lambda config: nullcontext(PostgresqlAccessRecordEntry(db_session)))
 
     assert delete_doc_main() == 0
     result = json.loads(capsys.readouterr().out)
@@ -328,7 +304,7 @@ def test_delete_doc_removes_multiple_documents_and_chunks(
         "not_found": [],
         "error_code": 0,
     }
-    assert MysqlAccessRecordEntry(db_session).get_all_records() == []
+    assert PostgresqlAccessRecordEntry(db_session).get_all_records() == []
     assert PersistentStorageRecordEntry(storage_root).get_all_records() == {}
 
 
@@ -349,11 +325,11 @@ def test_delete_doc_deletes_valid_ids_and_reports_missing_ids(
     )
     monkeypatch.setattr(
         "backend.dispatcher.runtime.load_runtime_config",
-        lambda config=None: _mysql_backend_config(tmp_path, storage_root),
+        lambda config=None: _postgresql_backend_config(tmp_path, storage_root),
     )
     monkeypatch.setattr(
-        "interfaces_impl.access.mysql.MysqlAccessRecordEntry.create_instance",
-        lambda config: nullcontext(MysqlAccessRecordEntry(db_session)),
+        "interfaces_impl.access.postgresql.PostgresqlAccessRecordEntry.create_instance",
+        lambda config: nullcontext(PostgresqlAccessRecordEntry(db_session)),
     )
 
     assert delete_doc_main() == 0
@@ -364,7 +340,7 @@ def test_delete_doc_deletes_valid_ids_and_reports_missing_ids(
     assert result["error_code"] == 0
     assert result["not_found"] == [999]
     assert "error_msg" not in result
-    assert MysqlAccessRecordEntry(db_session).get_all_records() == []
+    assert PostgresqlAccessRecordEntry(db_session).get_all_records() == []
     assert PersistentStorageRecordEntry(storage_root).get_all_records() == {}
 
 
@@ -376,9 +352,9 @@ def test_uri_insertion_failure_respects_source_ownership(monkeypatch, tmp_path, 
     source = tmp_path / "source.txt"
     original = " \nисходный документ\t\n".encode("utf-8")
     source.write_bytes(original)
-    access = MysqlAccessRecordEntry(db_session)
+    access = PostgresqlAccessRecordEntry(db_session)
     store = PersistentStorageRecordEntry(storage_root)
-    backend = MysqlPersistentBackend(access=access, store=store)
+    backend = PostgresqlPersistentBackend(access=access, store=store)
 
     def fail(*args, **kwargs):
         raise RuntimeError("simulated insertion failure")

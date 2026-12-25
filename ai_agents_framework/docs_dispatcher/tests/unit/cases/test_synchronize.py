@@ -1,17 +1,10 @@
 from dataclasses import replace
 
-import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-
 from interfaces.schema import RecordSchema
-from interfaces_impl.access.mysql import MysqlAccessRecordEntry
-from interfaces_impl.access.mysql.database import Base
+from interfaces_impl.access.postgresql import PostgresqlAccessRecordEntry
 from interfaces_impl.store.persistent import PersistentStorageRecordEntry
-from mysql_persistent.backend import MysqlPersistentBackend
+from postgresql_persistent.backend import PostgresqlPersistentBackend
 
-
-TEST_DATABASE_URL = "sqlite:///:memory:"
 
 STUB_DB_DATA = {
     "equal": RecordSchema(
@@ -57,23 +50,6 @@ STUB_DB_DATA = {
 }
 
 
-@pytest.fixture()
-def db_session():
-    engine = create_engine(TEST_DATABASE_URL)
-    testing_session = sessionmaker(
-        autoflush=False,
-        autocommit=False,
-        bind=engine,
-    )
-    Base.metadata.create_all(bind=engine)
-    db = testing_session()
-    MysqlAccessRecordEntry(db).create_records_by_ids(
-        {record.id: record for record in STUB_DB_DATA.values()}
-    )
-    yield db
-    db.close()
-
-
 def _storage_version(name: str, db_record: RecordSchema) -> RecordSchema | None:
     if name == "id_mismatch":
         new_id = db_record.id * 98765431
@@ -102,6 +78,9 @@ def _write_storage_record(storage_root, record: RecordSchema) -> None:
 
 
 def test_amend_db_records(db_session, tmp_path):
+    PostgresqlAccessRecordEntry(db_session).create_records_by_ids(
+        {record.id: record for record in STUB_DB_DATA.values()}
+    )
     storage_records = {}
     for name, db_record in STUB_DB_DATA.items():
         storage_record = _storage_version(name, db_record)
@@ -121,8 +100,8 @@ def test_amend_db_records(db_session, tmp_path):
     for storage_record in storage_records.values():
         _write_storage_record(tmp_path, storage_record)
 
-    backend = MysqlPersistentBackend(
-        access=MysqlAccessRecordEntry(db_session),
+    backend = PostgresqlPersistentBackend(
+        access=PostgresqlAccessRecordEntry(db_session),
         store=PersistentStorageRecordEntry(tmp_path),
     )
     assert backend.synchronize() == {
@@ -136,18 +115,16 @@ def test_amend_db_records(db_session, tmp_path):
 
     updated_db_records = {
         record.id: record
-        for record in MysqlAccessRecordEntry(db_session).get_all_records()
+        for record in PostgresqlAccessRecordEntry(db_session).get_all_records()
     }
     assert set(updated_db_records) == set(storage_records)
     for record_id, storage_record in storage_records.items():
         assert updated_db_records[record_id].get_difference(storage_record) == {}
 
 
-def test_synchronize_updates_doc_type(tmp_path):
-    engine = create_engine(TEST_DATABASE_URL)
-    Base.metadata.create_all(bind=engine)
-    session = sessionmaker(bind=engine)()
-    access = MysqlAccessRecordEntry(session)
+def test_synchronize_updates_doc_type(tmp_path, db_session):
+    session = db_session
+    access = PostgresqlAccessRecordEntry(session)
     db_record = RecordSchema(
         file_uri="document.txt",
         id=1,
@@ -160,7 +137,7 @@ def test_synchronize_updates_doc_type(tmp_path):
     storage_record = replace(db_record, doc_type="markdown")
     _write_storage_record(tmp_path, storage_record)
 
-    backend = MysqlPersistentBackend(
+    backend = PostgresqlPersistentBackend(
         access=access,
         store=PersistentStorageRecordEntry(tmp_path),
     )
@@ -168,4 +145,3 @@ def test_synchronize_updates_doc_type(tmp_path):
 
     assert result["updated"] == 1
     assert access.get_records([1])[0].doc_type == "markdown"
-    session.close()

@@ -1,4 +1,7 @@
 name: persistent-rag
+include:
+  - ../../ai_agents_framework/docs_dispatcher/compose-dependencies.packaged.yaml
+
 services:
   api-init:
     image: persistent-rag/dispatcher:local
@@ -20,19 +23,15 @@ services:
       retries: 30
       start_period: 30s
   docs-dispatcher:
+    extends:
+      file: ../../ai_agents_framework/docs_dispatcher/compose-dispatcher-base.yaml
+      service: dispatcher-packaged
     image: persistent-rag/dispatcher:local
     depends_on:
       api-init: {condition: service_completed_successfully}
-    volumes:
-      - fs-api:/api
-      - documents:/mnt/file_storage
+    volumes: ["fs-api:/api", "documents:/mnt/file_storage"]
     networks: [backend]
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "test -s /api/api.pmccabe_collector.restapi.org/ai_agent_rag_dispatcher/README-API-DOCS-DISPATCHER.md"]
-      interval: 10s
-      retries: 30
-      start_period: 30s
   ai-agent:
     image: persistent-rag/agent:local
     environment:

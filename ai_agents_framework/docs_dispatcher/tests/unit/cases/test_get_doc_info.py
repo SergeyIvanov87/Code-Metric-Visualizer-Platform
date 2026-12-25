@@ -1,19 +1,12 @@
 from interfaces_impl.store.persistent import PersistentStorageRecordEntry
-from interfaces_impl.access.mysql import MysqlAccessRecordEntry
+from interfaces_impl.access.postgresql import PostgresqlAccessRecordEntry
 from interfaces.schema import RecordSchema
-from mysql_persistent.backend import MysqlPersistentBackend
+from postgresql_persistent.backend import PostgresqlPersistentBackend
 from pathlib import Path
-
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-
-
-from interfaces_impl.access.mysql.database import Base
-
 
 
 def _db_document(session, doc_id: int, file_uri: str, doc_type: str = "txt"):
-    access = MysqlAccessRecordEntry(session)
+    access = PostgresqlAccessRecordEntry(session)
     record_id = next(iter(access.create_unique_ids()))
     assert record_id == doc_id
     document = RecordSchema(
@@ -29,7 +22,7 @@ def _db_document(session, doc_id: int, file_uri: str, doc_type: str = "txt"):
 
 
 def _db_chunk(session, document_id: int, file_uri: str):
-    access = MysqlAccessRecordEntry(session)
+    access = PostgresqlAccessRecordEntry(session)
     record_id = next(iter(access.create_unique_ids()))
     chunk = RecordSchema(
         file_uri=file_uri,
@@ -59,10 +52,8 @@ def _storage_record(
     (record_dir / "doc_type").write_text(doc_type)
 
 
-def test_get_document_info_reports_complete_partial_and_absent_documents(tmp_path):
-    engine = create_engine("sqlite:///:memory:")
-    Base.metadata.create_all(engine)
-    session = sessionmaker(bind=engine)()
+def test_get_document_info_reports_complete_partial_and_absent_documents(tmp_path, db_session):
+    session = db_session
 
     complete = _db_document(session, 1, "/docs/complete.txt", "markdown")
     complete_chunk = _db_chunk(session, complete.id, complete.file_uri)
@@ -74,8 +65,8 @@ def test_get_document_info_reports_complete_partial_and_absent_documents(tmp_pat
     _storage_record(tmp_path, 5, 5, "/docs/storage-only.txt", "pdf")
     _storage_record(tmp_path, 6, 5, "/docs/storage-only.txt")
 
-    backend = MysqlPersistentBackend(
-        access=MysqlAccessRecordEntry(session),
+    backend = PostgresqlPersistentBackend(
+        access=PostgresqlAccessRecordEntry(session),
         store=PersistentStorageRecordEntry(tmp_path),
     )
     assert backend.get_document_info([1, 3, 5, 99, 1]) == {
@@ -115,20 +106,16 @@ def test_get_document_info_reports_complete_partial_and_absent_documents(tmp_pat
         },
     }
 
-    session.close()
 
-
-def test_chunk_id_is_not_mistaken_for_a_document(tmp_path):
-    engine = create_engine("sqlite:///:memory:")
-    Base.metadata.create_all(engine)
-    session = sessionmaker(bind=engine)()
+def test_chunk_id_is_not_mistaken_for_a_document(tmp_path, db_session):
+    session = db_session
 
     document = _db_document(session, 1, "/docs/document.txt")
     chunk = _db_chunk(session, document.id, document.file_uri)
     _storage_record(tmp_path, chunk.id, document.id, "chunk.txt")
 
-    backend = MysqlPersistentBackend(
-        access=MysqlAccessRecordEntry(session),
+    backend = PostgresqlPersistentBackend(
+        access=PostgresqlAccessRecordEntry(session),
         store=PersistentStorageRecordEntry(tmp_path),
     )
     assert backend.get_document_info([chunk.id]) == {
@@ -140,5 +127,3 @@ def test_chunk_id_is_not_mistaken_for_a_document(tmp_path):
             "status": "The doc is absent or ID is incorrect",
         },
     }
-
-    session.close()

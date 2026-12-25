@@ -2,7 +2,7 @@
 !Dockerfile
 !images.tar
 !llm-backend
-!stack.yaml
+!stack.bundle.yaml
 !stack.nvidia.yaml
 !stack.intel.yaml
 !entrypoint.sh

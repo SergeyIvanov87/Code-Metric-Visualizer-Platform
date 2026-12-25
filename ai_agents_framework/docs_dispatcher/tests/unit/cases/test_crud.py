@@ -1,27 +1,8 @@
-import pytest
-from sqlalchemy import create_engine, inspect, text
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import inspect, text
 
 from interfaces.schema import RecordSchema
-from interfaces_impl.access.mysql import MysqlAccessRecordEntry
-from interfaces_impl.access.mysql.database import Base, initialize_schema
-
-
-TEST_DATABASE_URL = "sqlite:///:memory:"
-
-
-@pytest.fixture()
-def db_session():
-    engine = create_engine(TEST_DATABASE_URL)
-    testing_session = sessionmaker(
-        autoflush=False,
-        autocommit=False,
-        bind=engine,
-    )
-    Base.metadata.create_all(bind=engine)
-    db = testing_session()
-    yield db
-    db.close()
+from interfaces_impl.access.postgresql import PostgresqlAccessRecordEntry
+from interfaces_impl.access.postgresql.database import initialize_schema
 
 
 def _create_record(
@@ -34,7 +15,7 @@ def _create_record(
     metadata: dict | None = None,
     doc_type: str = "",
 ) -> RecordSchema:
-    access = MysqlAccessRecordEntry(db_session)
+    access = PostgresqlAccessRecordEntry(db_session)
     record_id = next(iter(access.create_unique_ids()))
     record = RecordSchema(
         file_uri=file_uri,
@@ -74,7 +55,7 @@ def test_get_record(db_session):
         parent_id=0,
     )
 
-    fetched = MysqlAccessRecordEntry(db_session).get_records([created.id])
+    fetched = PostgresqlAccessRecordEntry(db_session).get_records([created.id])
 
     assert len(fetched) == 1
     assert fetched[0].id == created.id
@@ -96,7 +77,7 @@ def test_update_record(db_session):
         parent_id=123,
         doc_type="markdown",
     )
-    access = MysqlAccessRecordEntry(db_session)
+    access = PostgresqlAccessRecordEntry(db_session)
 
     assert access.update_record_by_id(created.id, replacement) == 1
     updated = access.get_records([created.id])[0]
@@ -115,7 +96,7 @@ def test_delete_record(db_session):
         size=100,
         parent_id=123,
     )
-    access = MysqlAccessRecordEntry(db_session)
+    access = PostgresqlAccessRecordEntry(db_session)
 
     deleted_count, missing_ids = access.delete_records(
         [created.id],
@@ -144,7 +125,7 @@ def test_create_records_by_ids(db_session):
             parent_id=11,
         ),
     }
-    access = MysqlAccessRecordEntry(db_session)
+    access = PostgresqlAccessRecordEntry(db_session)
 
     assert access.create_records_by_ids(records) == 2
 
@@ -153,14 +134,14 @@ def test_create_records_by_ids(db_session):
     assert [record.size for record in created] == [5, 8]
 
 
-def test_initialize_schema_adds_doc_type_to_existing_table():
-    engine = create_engine(TEST_DATABASE_URL)
+def test_initialize_schema_adds_doc_type_to_existing_table(db_engine):
+    engine = db_engine
     with engine.begin() as connection:
         connection.execute(
             text(
                 "CREATE TABLE file_records ("
                 "id INTEGER PRIMARY KEY, file_path VARCHAR(2048) NOT NULL, "
-                "offset BIGINT NOT NULL, size BIGINT NOT NULL, parent_id BIGINT NOT NULL, "
+                '"offset" BIGINT NOT NULL, size BIGINT NOT NULL, parent_id BIGINT NOT NULL, '
                 "metadata_json JSON)"
             )
         )

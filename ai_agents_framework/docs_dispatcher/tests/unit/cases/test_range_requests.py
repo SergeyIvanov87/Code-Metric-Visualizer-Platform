@@ -1,4 +1,4 @@
-"""Exercise range requests through the real dispatcher and SQLite backend."""
+"""Exercise range requests through the real dispatcher and PostgreSQL backend."""
 
 import importlib.util
 import json
@@ -9,14 +9,12 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
 from contextlib import nullcontext
-from interfaces_impl.access.mysql.database import Base
-from interfaces_impl.access.mysql import MysqlAccessRecordEntry
+from backend.dispatcher.runtime_config import load_runtime_config
+from interfaces_impl.access.postgresql import PostgresqlAccessRecordEntry
 from interfaces_impl.store.persistent import PersistentStorageRecordEntry
-from mysql_persistent.backend import MysqlPersistentBackend
+from postgresql_persistent.backend import PostgresqlPersistentBackend
 
 SOURCES = Path("/package")
 if not SOURCES.is_dir():
@@ -25,30 +23,26 @@ MODULES = Path("/opt/modules") if SOURCES == Path("/package") else SOURCES.paren
 
 
 @pytest.fixture
-def document_backend(tmp_path):
+def document_backend(tmp_path, db_session):
     storage = tmp_path / "storage"
     storage.mkdir()
-    db_uri = f"sqlite:///{tmp_path / 'docs.db'}"
-    engine = create_engine(db_uri)
-    Base.metadata.create_all(engine)
-    session = sessionmaker(bind=engine)()
-    backend = MysqlPersistentBackend(MysqlAccessRecordEntry(session), PersistentStorageRecordEntry(storage))
+    session = db_session
+    backend = PostgresqlPersistentBackend(PostgresqlAccessRecordEntry(session), PersistentStorageRecordEntry(storage))
     for name, content in [("one.txt", b"first"), ("two.txt", b"second")]:
         backend.put_doc_by_data(name, content, doc_type="txt")
     settings = tmp_path / "settings"
     settings.mkdir()
+    options = dict(load_runtime_config().options, storage_uri=str(storage))
     (settings / "current").write_text(
-        f"name: mysql_persistent\ndb_login_secret: unused\ndb_pwd_secret: unused\n"
-        f"mysql_db_uri: {db_uri}\nstorage_uri: {storage}\n"
+        "".join(f"{key}: {value}\n" for key, value in options.items())
     )
     env = os.environ | {
+        "DISPATCHER_BACKEND": "",
         "DISPATCHER_SETTINGS_DIR": str(settings),
         "PYTHONPATH": os.pathsep.join([str(MODULES), str(SOURCES), str(SOURCES / "backend")]),
         "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
     }
     yield session, storage, env
-    session.close()
-    engine.dispose()
 
 
 def run_dispatcher(env, command, *args):
@@ -62,7 +56,7 @@ def run_dispatcher(env, command, *args):
 
 def test_info_ranges_include_missing_ids_once_in_request_order(document_backend):
     session, storage, env = document_backend
-    direct = MysqlPersistentBackend(MysqlAccessRecordEntry(session), PersistentStorageRecordEntry(storage)).get_document_info("2-4,1-3")
+    direct = PostgresqlPersistentBackend(PostgresqlAccessRecordEntry(session), PersistentStorageRecordEntry(storage)).get_document_info("2-4,1-3")
     result = json.loads(run_dispatcher(env, "get_doc_info", "-doc_ids", "2-4,1-3"))
     assert result == {"error_code": 0, **direct}
     assert result["found"] == [2, 1]
@@ -72,7 +66,7 @@ def test_info_ranges_include_missing_ids_once_in_request_order(document_backend)
 
 def test_read_ranges_keep_valid_content_and_report_missing_ids(document_backend):
     session, storage, env = document_backend
-    direct = MysqlPersistentBackend(MysqlAccessRecordEntry(session), PersistentStorageRecordEntry(storage)).read_ids("2-4,1-3")
+    direct = PostgresqlPersistentBackend(PostgresqlAccessRecordEntry(session), PersistentStorageRecordEntry(storage)).read_ids("2-4,1-3")
     assert list(direct) == [2, 3, 4, 1]
     result = json.loads(run_dispatcher(env, "read_id", "id", "2-4,1-3"))
     assert result["error_code"] == 0
@@ -152,9 +146,9 @@ def test_failed_deletion_is_an_error_not_a_missing_id(
     document_backend, monkeypatch, capsys, failure_kind,
 ):
     session, storage, _ = document_backend
-    access = MysqlAccessRecordEntry(session)
+    access = PostgresqlAccessRecordEntry(session)
     store = PersistentStorageRecordEntry(storage)
-    backend = MysqlPersistentBackend(access, store)
+    backend = PostgresqlPersistentBackend(access, store)
     failed_id = 1
     if failure_kind == "chunk":
         failed_id = backend.attach_doc_chunk(1, b"fir")["unique_id"]
@@ -186,12 +180,12 @@ def test_failed_deletion_is_an_error_not_a_missing_id(
 
 def test_only_ids_absent_from_both_stores_are_not_found(document_backend):
     session, storage, _ = document_backend
-    access = MysqlAccessRecordEntry(session)
+    access = PostgresqlAccessRecordEntry(session)
     store = PersistentStorageRecordEntry(storage)
     store._entry(1).delete()
     access.delete_records([2], cascade_delete=False)
 
-    result = MysqlPersistentBackend(access, store).delete_records("1-3")
+    result = PostgresqlPersistentBackend(access, store).delete_records("1-3")
 
     assert result == (1, 1, [3])
     assert access.get_all_records() == []
@@ -209,5 +203,5 @@ def test_dispatcher_rejects_whitespace_without_processing_ids(document_backend, 
         env=env, capture_output=True, text=True,
     )
     assert result.returncode != 0
-    assert len(MysqlAccessRecordEntry(session).get_all_records()) == 2
+    assert len(PostgresqlAccessRecordEntry(session).get_all_records()) == 2
     assert len(PersistentStorageRecordEntry(storage).get_all_records()) == 2
