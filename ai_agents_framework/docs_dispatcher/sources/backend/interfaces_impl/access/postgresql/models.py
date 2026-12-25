@@ -6,7 +6,7 @@ from .database import Base
 class FileRecord(Base):
     __tablename__ = "file_records"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     file_path = Column(String(2048), nullable=False)
     offset = Column(BigInteger, nullable=False, default=-1)
     size = Column(BigInteger, nullable=False, default=-1)

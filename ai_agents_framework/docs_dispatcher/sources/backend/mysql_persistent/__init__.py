@@ -1,4 +1,4 @@
-"""MySQL and persistent-storage backend package."""
+"""Compatibility entry point for existing dispatcher settings."""
 
 from .backend import MysqlPersistentBackend
 

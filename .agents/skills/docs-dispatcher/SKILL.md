@@ -16,12 +16,12 @@ Keep each access and store contract in `interfaces/{access,store}/interface.py`,
 re-export it from the package `__init__.py`, and keep shared record schemas under
 `interfaces/schema`.
 Keep the abstract backend contract in `interfaces/backend/interface.py`. A
-composition package such as `mysql_persistent` implements `Backend.create_instance()`
+composition package such as `postgresql_persistent` implements `Backend.create_instance()`
 and owns creation and cleanup of its access and store instances. Dispatcher runtime
 selects that concrete class and delegates to its factory; it must not instantiate
 access or store interfaces itself.
 
-Reusable concrete implementations belong in `interfaces_impl/access/mysql` and
+Reusable concrete implementations belong in `interfaces_impl/access/postgresql` and
 `interfaces_impl/store/persistent`, as peers of `interfaces`. Do not introduce backend
 command modules, concrete imports in scripts, a storage operations module, or a
 separate CRUD forwarding module. Implement application operations in the two
@@ -35,8 +35,8 @@ SQL credentials in generic runtime configuration.
 
 Preserve the logical schema: document path, ID, offset, size, parent ID, metadata,
 and document type. Return plain access/storage records rather than ORM objects.
-Cross-store operations receive the other interface explicitly; MySQL access may
-not import a concrete store, and persistent storage may not import MySQL access.
+Cross-store operations receive the other interface explicitly; PostgreSQL access may
+not import a concrete store, and persistent storage may not import PostgreSQL access.
 Only persistent storage defines the fixed payload filename or performs payload
 IO. Keep shared directory/metadata utilities in the store contract. Storage models are data-only
 and must not select a backend or perform filesystem work.
@@ -47,7 +47,7 @@ Preserve database-generated IDs, the `payload.storage_bin` and `file_uri`
 record layout, the reserved percent-encoded `logical_file_uri` metadata pair,
 byte ranges, rollback behavior, arguments, JSON/text responses, and exit statuses. Keep
 Compose credential paths, documentation, CI registration, and other skills
-consistent with moves. Do not rename MySQL protocol names or external secrets.
+consistent with moves. Preserve legacy Python imports and external secret names.
 Do not add a nonpersistent backend unless requested.
 
 The existing 20 backend cases belong to `tests/unit/cases` and are registered by
@@ -61,4 +61,4 @@ docker compose -f ai_agents_framework/docs_dispatcher/compose-unit.test.yaml up 
 
 Run the existing dispatcher functional stack for public API changes, following
 [container test diagnostics](../container-test-diagnostics/SKILL.md). Distinguish
-SQLite/contract checks from public API checks and live MySQL checks in reports.
+SQLite/contract checks from public API checks and live PostgreSQL checks in reports.
