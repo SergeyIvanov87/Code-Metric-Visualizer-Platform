@@ -1,5 +1,5 @@
 include:
-  - compose-postgresql.yaml
+  - compose-dependencies.yaml
   - ../../common/proxy_setup_image_helpers/compose-proxy-trust.yaml
 
 services:

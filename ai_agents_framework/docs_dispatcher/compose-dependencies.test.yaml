@@ -1,7 +1,7 @@
 services:
   postgres:
     extends:
-      file: compose-postgresql.yaml
+      file: compose-dependencies.yaml
       service: postgres
     volumes:
       - type: tmpfs

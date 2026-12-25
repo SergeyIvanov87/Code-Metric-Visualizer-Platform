@@ -1,5 +1,5 @@
 include:
-  - ai_agents_framework/docs_dispatcher/compose-postgresql.test.yaml
+  - ai_agents_framework/docs_dispatcher/compose-dependencies.test.yaml
   - common/compose-common.yaml
   - common/proxy_setup_image_helpers/compose-proxy-trust.yaml
 

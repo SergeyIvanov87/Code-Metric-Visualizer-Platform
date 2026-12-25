@@ -6,7 +6,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    networks: [dispatcher-db]
+    networks: [default, dispatcher-db]
     secrets:
       - source: backend_mysql_db_login
         target: backend_postgresql_db_login

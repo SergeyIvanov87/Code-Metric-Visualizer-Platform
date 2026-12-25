@@ -1,8 +1,9 @@
+import sys
 from pathlib import Path
 
 from sqlalchemy import create_engine as sa_create_engine
 from sqlalchemy import inspect, text
-from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 
@@ -12,6 +13,9 @@ def create_engine(login_secret_path: Path, pwd_secret_path: Path, db_uri: str) -
     url = make_url(db_uri)
     if url.drivername not in ("postgresql", "postgresql+psycopg2"):
         raise ValueError("Expected a PostgreSQL database URI")
+    # Keep userinfo and query parameters out of logs and stdout reserved for API results.
+    endpoint = URL.create("postgresql", host=url.host, port=url.port, database=url.database)
+    print(f"Dispatcher database: {endpoint}", file=sys.stderr)
     url = url.set(
         drivername="postgresql+psycopg2",
         username=login_secret_path.read_text().strip(),

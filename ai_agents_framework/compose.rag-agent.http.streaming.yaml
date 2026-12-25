@@ -1,7 +1,7 @@
 # Agentic RAG and HTTP gateway services connected to the streaming logger.
 # Start the streaming logger subsystem before launching this project.
 include:
-  - docs_dispatcher/compose-postgresql.yaml
+  - docs_dispatcher/compose-dependencies.yaml
   - ../common/proxy_setup_image_helpers/compose-proxy-trust.yaml
 
 services:
