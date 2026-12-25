@@ -1,17 +1,12 @@
-from interfaces_impl.access.mysql import MysqlAccessRecordEntry
+from interfaces_impl.access.postgresql import PostgresqlAccessRecordEntry
 from interfaces.schema import RecordSchema
 from interfaces_impl.store.persistent import PersistentStorageRecordEntry
-from mysql_persistent.backend import MysqlPersistentBackend
-from sqlalchemy import create_engine, event
-from sqlalchemy.orm import sessionmaker
-
-
-from interfaces_impl.access.mysql.database import Base
-
+from postgresql_persistent.backend import PostgresqlPersistentBackend
+from sqlalchemy import event
 
 
 def _document(session, file_uri: str, doc_type: str = "txt"):
-    access = MysqlAccessRecordEntry(session)
+    access = PostgresqlAccessRecordEntry(session)
     record_id = next(iter(access.create_unique_ids()))
     document = RecordSchema(
         file_uri=file_uri,
@@ -26,7 +21,7 @@ def _document(session, file_uri: str, doc_type: str = "txt"):
 
 
 def _chunk(session, document_id: int, file_uri: str):
-    access = MysqlAccessRecordEntry(session)
+    access = PostgresqlAccessRecordEntry(session)
     record_id = next(iter(access.create_unique_ids()))
     chunk = RecordSchema(
         file_uri=file_uri,
@@ -40,19 +35,17 @@ def _chunk(session, document_id: int, file_uri: str):
 
 
 def _backend(session, storage_root):
-    return MysqlPersistentBackend(
-        access=MysqlAccessRecordEntry(session),
+    return PostgresqlPersistentBackend(
+        access=PostgresqlAccessRecordEntry(session),
         store=PersistentStorageRecordEntry(storage_root),
     )
 
 
-def test_get_documents_returns_original_uris_and_chunk_ids_with_limit_pagination(tmp_path):
-    engine = create_engine("sqlite:///:memory:")
-    Base.metadata.create_all(engine)
-    session = sessionmaker(bind=engine)()
+def test_get_documents_returns_original_uris_and_chunk_ids_with_limit_pagination(tmp_path, db_session):
+    session = db_session
     statements = []
     event.listen(
-        engine,
+        session.get_bind(),
         "before_cursor_execute",
         lambda conn, cursor, statement, parameters, context, executemany: statements.append(statement),
     )
@@ -77,13 +70,9 @@ def test_get_documents_returns_original_uris_and_chunk_ids_with_limit_pagination
     assert any("LIMIT 1 OFFSET 1" in statement for statement in statements)
     assert first_chunk.id not in [second_chunk_1.id, second_chunk_2.id]
 
-    session.close()
 
-
-def test_get_documents_limit_zero_returns_empty_docs_array(tmp_path):
-    engine = create_engine("sqlite:///:memory:")
-    Base.metadata.create_all(engine)
-    session = sessionmaker(bind=engine)()
+def test_get_documents_limit_zero_returns_empty_docs_array(tmp_path, db_session):
+    session = db_session
     _document(session, "/docs/first.txt")
 
     assert _backend(session, tmp_path).get_documents(offset=0, limit=0) == {
@@ -93,13 +82,9 @@ def test_get_documents_limit_zero_returns_empty_docs_array(tmp_path):
         "docs": [],
     }
 
-    session.close()
 
-
-def test_get_documents_remaining_never_becomes_negative(tmp_path):
-    engine = create_engine("sqlite:///:memory:")
-    Base.metadata.create_all(engine)
-    session = sessionmaker(bind=engine)()
+def test_get_documents_remaining_never_becomes_negative(tmp_path, db_session):
+    session = db_session
     _document(session, "/docs/first.txt")
 
     assert _backend(session, tmp_path).get_documents(offset=5, limit=1) == {
@@ -108,5 +93,3 @@ def test_get_documents_remaining_never_becomes_negative(tmp_path):
         "remaining": 0,
         "docs": [],
     }
-
-    session.close()

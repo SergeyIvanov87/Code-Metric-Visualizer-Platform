@@ -1,4 +1,5 @@
 include:
+  - ai_agents_framework/docs_dispatcher/compose-postgresql.test.yaml
   - common/compose-common.yaml
   - common/proxy_setup_image_helpers/compose-proxy-trust.yaml
 
@@ -309,9 +310,3 @@ volumes:
   api.pmccabe_collector.project.ai-agents-framework.ai-agent.models.test:
   api.pmccabe_collector.project.ai-agents-framework.rag-vectordb-data.test:
   api.pmccabe_collector.restapi.org.ai-chat-agent.tests:
-
-secrets:
-   backend_mysql_db_login:
-     file: ai_agents_framework/docs_dispatcher/tests/backend_mysql_default_user.txt
-   backend_mysql_db_password:
-     file: ai_agents_framework/docs_dispatcher/tests/backend_mysql_default_pwd.txt

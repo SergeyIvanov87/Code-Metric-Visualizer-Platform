@@ -1,5 +1,4 @@
 from pathlib import Path
-from typing import overload
 
 from sqlalchemy import create_engine as sa_create_engine
 from sqlalchemy import inspect, text
@@ -7,39 +6,17 @@ from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 
-@overload
-def create_engine(db_uri: str) -> Engine:
-    ...
-
-
-@overload
-def create_engine(
-    login_secret_path: Path,
-    pwd_secret_path: Path,
-    db_uri: str,
-) -> Engine:
-    ...
-
-
-def create_engine(*args) -> Engine:
-    if len(args) == 1:
-        (db_uri,) = args
-        url = make_url(db_uri)
-    elif len(args) == 3:
-        login_secret_path, pwd_secret_path, db_uri = args
-        if "://" not in db_uri:
-            db_uri = f"postgresql://{db_uri}"
-        url = make_url(db_uri).set(
-            username=Path(login_secret_path).read_text().strip(),
-            password=Path(pwd_secret_path).read_text().strip(),
-        )
-    else:
-        raise TypeError("create_engine expects either 1 or 3 positional arguments")
-
-    if url.drivername == "postgresql":
-        url = url.set(drivername="postgresql+psycopg2")
-    if url.drivername not in ("postgresql+psycopg2", "sqlite"):
-        raise ValueError("Expected a PostgreSQL or SQLite database URI")
+def create_engine(login_secret_path: Path, pwd_secret_path: Path, db_uri: str) -> Engine:
+    if "://" not in db_uri:
+        db_uri = f"postgresql://{db_uri}"
+    url = make_url(db_uri)
+    if url.drivername not in ("postgresql", "postgresql+psycopg2"):
+        raise ValueError("Expected a PostgreSQL database URI")
+    url = url.set(
+        drivername="postgresql+psycopg2",
+        username=login_secret_path.read_text().strip(),
+        password=pwd_secret_path.read_text().strip(),
+    )
     return sa_create_engine(url, echo=False, pool_pre_ping=True)
 
 

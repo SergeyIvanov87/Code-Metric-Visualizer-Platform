@@ -1,4 +1,5 @@
 include:
+  - ../../docs_dispatcher/compose-postgresql.test.yaml
   - ../../../common/images/test_pseudo_fs/compose.yaml
 
 services:
@@ -6,6 +7,7 @@ services:
     extends:
       file: ../compose-default.dev.yaml
       service: ai_agent
+    networks: !override [default]
     environment:
       VECTORDB_HOST: ai_agent_rag_db
       VECTORDB_PORT: 8000
@@ -17,7 +19,7 @@ services:
       ai_agent_rag_db:
         condition: service_started
       ai_agent_docs_dispatcher:
-        condition: service_started
+        condition: service_healthy
       file-uploader:
         condition: service_started
 
@@ -90,9 +92,3 @@ volumes:
       type: none
       o: bind
       device: ../sources
-
-secrets:
-  backend_mysql_db_login:
-    file: ../../docs_dispatcher/tests/backend_mysql_default_user.txt
-  backend_mysql_db_password:
-    file: ../../docs_dispatcher/tests/backend_mysql_default_pwd.txt

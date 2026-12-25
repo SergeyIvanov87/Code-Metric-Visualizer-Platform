@@ -1,4 +1,5 @@
 include:
+  - ../docs_dispatcher/compose-postgresql.yaml
   - ../../common/proxy_setup_image_helpers/compose-proxy-trust.yaml
 
 # use these section of extend the service proxy-base
@@ -71,11 +72,6 @@ networks:
     name: api.pmccabe_collector.network
     external: true
 
-secrets:
-   backend_mysql_db_login:
-     file: ../docs_dispatcher/sources/backend/interfaces_impl/access/mysql/default_user.txt
-   backend_mysql_db_password:
-     file: ../docs_dispatcher/sources/backend/interfaces_impl/access/mysql/default_pwd.txt
 
 volumes:
   api.pmccabe_collector.project.ai-agents-framework.rag-vectordb-data:

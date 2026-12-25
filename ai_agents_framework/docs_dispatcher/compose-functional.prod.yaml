@@ -1,20 +1,16 @@
 include:
+  - compose-postgresql.test.yaml
   - tests/functional/compose-functional.test.yaml
   - ../../common/proxy_setup_image_helpers/compose-proxy-trust.yaml
 
 services:
   docs-dispatcher:
     extends:
-      file: ../../common/proxy_setup_image_helpers/compose-proxy-args.yaml
-      service: proxy-base
+      file: compose-dispatcher-base.yaml
+      service: dispatcher-base
     build:
       context: ../../
       dockerfile: ./ai_agents_framework/docs_dispatcher/Dockerfile
-    environment:
-       DISPATCHER_BACKEND: ${DISPATCHER_BACKEND:-mysql_persistent}
-       BE_MYSQL_PASSWORD_FILE: /run/secrets/backend_mysql_db_password
-       BE_MYSQL_LOGIN_FILE: /run/secrets/backend_mysql_db_login
-       BE_MYSQL_MYSQL_DATABASE: test_docs_database
     volumes:
       - api.pmccabe_collector.restapi.org.ai-agents-framework.rag-dispatcher.test:/api
       - api.pmccabe_collector.project.ai-agents-framework.rag-dispatcher.config.test:/etc/dispatcher
@@ -22,17 +18,8 @@ services:
     depends_on:
       docs-dispatcher-file-storage-permissions:
         condition: service_healthy
-    secrets:
-       - backend_mysql_db_login
-       - backend_mysql_db_password
 
 volumes:
   api.pmccabe_collector.project.ai-agents-framework.rag-dispatcher.persistent-store-data.test:
   api.pmccabe_collector.restapi.org.ai-agents-framework.rag-dispatcher.test:
   api.pmccabe_collector.project.ai-agents-framework.rag-dispatcher.config.test:
-
-secrets:
-   backend_mysql_db_login:
-     file: tests/backend_mysql_default_user.txt
-   backend_mysql_db_password:
-     file: tests/backend_mysql_default_pwd.txt

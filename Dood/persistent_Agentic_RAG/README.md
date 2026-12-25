@@ -64,7 +64,7 @@ The launcher asks Compose to merge the base configuration with any overrides and
 
 ### 2. Build the application images
 
-The launcher builds `ai_agent` for ingestion and retrieval, `ai_chat_agent` for LLM inference, and the supporting images for document storage, Chroma, uploads, REST, and HTTP routing. It also pulls Envoy.
+The launcher builds `ai_agent` for ingestion and retrieval, `ai_chat_agent` for LLM inference, and the supporting images for document storage, Chroma, uploads, REST, and HTTP routing. It also pulls PostgreSQL 16 and Envoy.
 
 `LLM_BACKEND` sets the build options for the chat image. For example, an NVIDIA build compiles the chat image with CUDA support and packages the matching inference configuration. While the launcher assembles the package, `flock` makes a second build from the same directory wait so the two builds can safely share the same output paths.
 
@@ -90,6 +90,12 @@ flowchart LR
 The controller loads the bundled images into the host daemon and applies its internal Compose configuration. That starts the application containers, connects their network, and attaches their storage. Both agents share the filesystem API volume mounted at `/api`. The controller reports ready once the internal stack passes its startup checks.
 
 ### 5. Serve requests and preserve data
+
+The dispatcher stores metadata and allocates IDs in PostgreSQL on a private
+network. The initializer generates a random password on first launch. Keep the
+`dispatcher-credentials` and `dispatcher-postgres-data` volumes together across
+restarts. The dispatcher rebuilds its index from the `documents` volume before
+it reports readiness.
 
 Clients can reach Envoy on port `8080` or the REST API directly on port `5000`. Uploads go to `ai_agent`, which stores and indexes documents. Chat requests go to `ai_chat_agent`, which retrieves context through the RAG API and uses the LLM to generate an answer.
 
@@ -135,7 +141,7 @@ To deploy independently of this repository, transfer the built controller image 
 
 ## Services and upgrades
 
-The public Compose file runs the controller and `tecnativa/docker-socket-proxy`. The controller loads its images and creates the sibling containers, backend network, and named storage volumes. `ai_agent` handles ingestion and retrieval with Chroma, the dispatcher, and the uploader. `ai_chat_agent` uses those filesystem APIs and stores downloaded Qwen models under `/assets/models`. The dispatcher uses its image-bundled SQLite configuration and keeps the database and stored files in the `documents` volume. Chroma persists its index at `/mnt/chroma`.
+The public Compose file runs the controller and `tecnativa/docker-socket-proxy`. The controller loads its images and creates the sibling containers, backend network, and named storage volumes. `ai_agent` handles ingestion and retrieval with Chroma, the dispatcher, and the uploader. `ai_chat_agent` uses those filesystem APIs and stores downloaded Qwen models under `/assets/models`. The dispatcher keeps files in the `documents` volume and indexes their metadata in PostgreSQL. Chroma persists its index at `/mnt/chroma`.
 
 The gateway controller discovers REST API and ambassador routes before Envoy starts. The ambassador publishes the upload routes under `/ai_agent/rag/` and chat under `/ai_chat_agent/chat/v1`. Envoy is published on port 8080 and REST on port 5000. The Docker API and ambassador are reachable only on their internal networks. The stack uses Docker's default logging driver.
 

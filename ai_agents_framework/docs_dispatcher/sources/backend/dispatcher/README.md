@@ -1,6 +1,6 @@
 # Dispatcher backend composition
 
-The `postgresql_persistent` backend pairs PostgreSQL or SQLite with persistent
+The `postgresql_persistent` backend pairs PostgreSQL with persistent
 file storage. Its `PostgresqlPersistentBackend` implements
 the abstract `Backend` contract and owns the lifecycle of the selected access and
 store implementations; it contains no database, filesystem, or command operations.
@@ -11,9 +11,7 @@ store implementations; it contains no database, filesystem, or command operation
 backend/
 ├── dispatcher/                         # configuration, selection, BackendDispatcher
 │   ├── current
-│   └── backends/
-│       ├── postgresql_persistent.yaml  # PostgreSQL server
-│       └── mysql_persistent.yaml       # legacy selector for embedded SQLite
+│   └── backends/postgresql_persistent.yaml
 ├── interfaces/
 │   ├── backend/interface.py           # abstract Backend contract
 │   ├── access/interface.py            # access contract
@@ -120,7 +118,7 @@ Settings are copied to `/etc/dispatcher` in the image.
 - `DISPATCHER_SETTINGS_DIR` selects the settings directory, falling back to the
   bundled settings when unavailable.
 - `DISPATCHER_BACKEND` selects `backends/<name>.yaml` instead of `current`.
-  Set `DISPATCHER_BACKEND=postgresql_persistent` to connect to PostgreSQL.
+  Compose defaults to `postgresql_persistent`. The bundled `current` file uses the same settings.
 - `name` selects the package exporting a concrete `Backend` implementation.
 - `RuntimeConfig` contains only `options` and `spec_path`. All implementation
   settings, including `storage_uri`, are entries in `options`. Only the
@@ -128,39 +126,44 @@ Settings are copied to `/etc/dispatcher` in the image.
 
 ### PostgreSQL
 
-The bundled `postgresql_persistent` specification connects to an existing
-PostgreSQL database. The dispatcher reads the login and password from the
-existing secret mounts. Configure the database role to own the schema or
-grant it permission to create tables and sequences there.
+The dispatcher Compose files start PostgreSQL 16 on the private
+`dispatcher-db` network. The server stores its data in `dispatcher-postgres-data`.
+The dispatcher waits for PostgreSQL, then synchronizes its metadata index from
+the document volume before opening the API.
 
 ```yaml
 name: postgresql_persistent
 db_uri: postgresql://postgres:5432/rag_docs_database
-db_login_secret: /run/secrets/backend_mysql_db_login
-db_pwd_secret: /run/secrets/backend_mysql_db_password
+db_login_secret: /run/secrets/backend_postgresql_db_login
+db_pwd_secret: /run/secrets/backend_postgresql_db_password
 storage_uri: /mnt/file_storage
 ```
 
-For another host, edit `db_uri` in the mounted specification. A bare
-`host:port/database` also works. The access layer accepts `postgresql_db_uri`,
-`db_uri`, and the legacy `mysql_db_uri` in that order. The MySQL-named Python
-imports and secret mounts remain available for compatibility. Server connections
-use PostgreSQL through psycopg2.
+Set `DISPATCHER_DB_LOGIN_FILE` and `DISPATCHER_DB_PASSWORD_FILE` to private
+credential files before first launch outside local development. The bundled
+credentials are public examples. Both services must be able to read the files.
+The existing Compose secret names remain valid for overrides. PostgreSQL uses
+these credentials to initialize an empty volume. To change the password later,
+update the role in PostgreSQL and the corresponding secret together.
 
-The bundled `current` file and the existing Compose selector `mysql_persistent`
-keep the embedded SQLite database at `/mnt/file_storage/rag_docs_database.db`.
-SQLite needs no credentials.
+To use a different PostgreSQL endpoint, set `db_uri` in the mounted specification
+to a reachable PostgreSQL URL or `host:port/database`. The role needs permission
+to create tables and sequences. The access layer also accepts `postgresql_db_uri`.
 
-To switch an existing deployment, stop writes, back up the storage volume
-and database, and point the dispatcher at an empty, dedicated PostgreSQL
-database with the same storage volume. If settings are persisted, install the
-new specification in `/etc/dispatcher/backends` before selecting it. Startup
-sync rebuilds the metadata index from the files and advances the ID sequence
-past restored documents and chunks. Verify sync before resuming writes.
-Sync removes database rows missing from storage, so check the volume mount
-before startup. It does not copy rows from another SQL server.
+### Upgrading
+
+Stop writes and back up the database and document volume. Use an empty, dedicated
+PostgreSQL database and keep the original document volume at `/mnt/file_storage`.
+Remove any previous backend selector override. Compose selects the PostgreSQL
+specification and the dispatcher adds it to older settings volumes when absent.
+Verify the volume mount before starting. Sync deletes index rows whose files are
+missing. It restores document and chunk IDs from the files and advances the
+sequence beyond those IDs. It does not import rows from the old database.
 
 ## Existing tests
+
+The test stacks start disposable PostgreSQL instances. Each database unit case
+uses a separate schema shared with its dispatcher subprocesses.
 
 Backend cases live under `tests/unit/cases`, registered through
 `tests/unit/Dockerfile` and `init.sh`. URI regression cases also cover metadata/SQL failures and exact byte preservation. Run from the

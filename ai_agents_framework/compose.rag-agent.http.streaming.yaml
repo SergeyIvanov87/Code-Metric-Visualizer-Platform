@@ -1,6 +1,7 @@
 # Agentic RAG and HTTP gateway services connected to the streaming logger.
 # Start the streaming logger subsystem before launching this project.
 include:
+  - docs_dispatcher/compose-postgresql.yaml
   - ../common/proxy_setup_image_helpers/compose-proxy-trust.yaml
 
 services:
@@ -147,9 +148,3 @@ volumes:
   api.pmccabe_collector.restapi.org:
     name: api.pmccabe_collector.restapi.org
     external: true
-
-secrets:
-  backend_mysql_db_login:
-    file: ./docs_dispatcher/tests/backend_mysql_default_user.txt
-  backend_mysql_db_password:
-    file: ./docs_dispatcher/tests/backend_mysql_default_pwd.txt

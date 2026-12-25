@@ -1,0 +1,32 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: rag_docs_database
+      POSTGRES_USER_FILE: /run/secrets/backend_mysql_db_login
+      POSTGRES_PASSWORD_FILE: /run/secrets/backend_mysql_db_password
+    secrets:
+      - backend_mysql_db_login
+      - backend_mysql_db_password
+    networks: [dispatcher-db]
+    volumes:
+      - dispatcher-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$(cat $$POSTGRES_USER_FILE)\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+networks:
+  dispatcher-db:
+    internal: true
+
+volumes:
+  dispatcher-postgres-data:
+
+# Retain the external Compose secret names for deployments with overrides.
+secrets:
+  backend_mysql_db_login:
+    file: ${DISPATCHER_DB_LOGIN_FILE:-./sources/backend/interfaces_impl/access/postgresql/default_user.txt}
+  backend_mysql_db_password:
+    file: ${DISPATCHER_DB_PASSWORD_FILE:-./sources/backend/interfaces_impl/access/postgresql/default_pwd.txt}

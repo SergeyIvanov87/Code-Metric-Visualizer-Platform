@@ -1,5 +1,5 @@
 name: postgresql_persistent
-db_login_secret: /run/secrets/backend_mysql_db_login
-db_pwd_secret: /run/secrets/backend_mysql_db_password
-db_uri: sqlite:////mnt/file_storage/rag_docs_database.db
+db_login_secret: /run/secrets/backend_postgresql_db_login
+db_pwd_secret: /run/secrets/backend_postgresql_db_password
+db_uri: postgresql://postgres:5432/rag_docs_database
 storage_uri: /mnt/file_storage

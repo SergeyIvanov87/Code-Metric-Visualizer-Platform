@@ -47,10 +47,10 @@ Preserve database-generated IDs, the `payload.storage_bin` and `file_uri`
 record layout, the reserved percent-encoded `logical_file_uri` metadata pair,
 byte ranges, rollback behavior, arguments, JSON/text responses, and exit statuses. Keep
 Compose credential paths, documentation, CI registration, and other skills
-consistent with moves. Preserve legacy Python imports and external secret names.
+consistent with moves. Preserve external secret names.
 Do not add a nonpersistent backend unless requested.
 
-The existing 20 backend cases belong to `tests/unit/cases` and are registered by
+The existing backend cases belong to `tests/unit/cases` and are registered by
 `tests/unit/Dockerfile` and `init.sh`. Preserve their scenarios and expected
 results; adapt calls to the new interfaces, and add no test cases for this task.
 Never invoke a test runner directly. Run the owning container:
@@ -60,5 +60,5 @@ docker compose -f ai_agents_framework/docs_dispatcher/compose-unit.test.yaml up 
 ```
 
 Run the existing dispatcher functional stack for public API changes, following
-[container test diagnostics](../container-test-diagnostics/SKILL.md). Distinguish
-SQLite/contract checks from public API checks and live PostgreSQL checks in reports.
+[container test diagnostics](../container-test-diagnostics/SKILL.md). Both suites run against PostgreSQL. Distinguish isolated
+schema checks from public API checks in reports.

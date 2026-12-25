@@ -84,9 +84,10 @@ build() (
     build_image --build-context common="$ROOT/common" -t persistent-rag/rest-api:local -f "$ROOT/rest_api/Dockerfile.isolated" "$ROOT/rest_api"
     build_image -t persistent-rag/ai-agent-http-ambassador:local -f "$ROOT/ai_agents_framework/ai_agent_http_ambassador/Dockerfile" "$ROOT"
     build_image -t persistent-rag/http-api-gateway-controller:local -f "$ROOT/fs_api_proxy/http_api_gateway/Dockerfile.controller" "$ROOT"
+    docker pull postgres:16-alpine
     docker pull envoyproxy/envoy:v1.36.0
     docker save -o "$HERE/images.tar.tmp" persistent-rag/agent:local "persistent-rag/chat-agent:$backend" \
-        persistent-rag/dispatcher:local persistent-rag/rag:local \
+        postgres:16-alpine persistent-rag/dispatcher:local persistent-rag/rag:local \
         persistent-rag/file-uploader:local persistent-rag/rest-api:local \
         persistent-rag/ai-agent-http-ambassador:local persistent-rag/http-api-gateway-controller:local \
         envoyproxy/envoy:v1.36.0
