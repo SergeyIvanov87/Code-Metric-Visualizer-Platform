@@ -19,6 +19,7 @@ RUN <<EOF
     mkdir /opt
     mkdir /package
     mkdir -p /etc/dispatcher
+    mkdir -p /mnt/file_storage
 EOF
 
 COPY common/modules /opt/modules

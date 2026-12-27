@@ -21,6 +21,8 @@ services:
       retries: 60
 
   dispatcher-packaged:
+    environment:
+      DISPATCHER_BACKEND: postgresql_persistent
     depends_on:
       postgres: {condition: service_healthy}
     volumes:
