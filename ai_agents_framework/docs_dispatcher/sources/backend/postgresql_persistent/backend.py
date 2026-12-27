@@ -1,4 +1,4 @@
-"""MySQL access and persistent file-storage backend composition."""
+"""PostgreSQL access and persistent file-storage backend composition."""
 
 from id_ranges import IdSelection, expand_ids
 
@@ -12,7 +12,7 @@ from urllib.parse import unquote
 from interfaces import Backend, RuntimeConfig
 from interfaces.access import AccessRecordEntryInterface
 from interfaces.store import StorageRecordEntryInterface
-from interfaces_impl.access.mysql import MysqlAccessRecordEntry
+from interfaces_impl.access.postgresql import PostgresqlAccessRecordEntry
 from interfaces_impl.store.persistent import PersistentStorageRecordEntry
 from interfaces.store.utils import prepare_doc_data
 
@@ -42,7 +42,7 @@ def _logical_file_uri(file_uri: str | Path, metadata_text: str) -> str | Path:
 
 
 @dataclass(frozen=True)
-class MysqlPersistentBackend(Backend):
+class PostgresqlPersistentBackend(Backend):
     access: AccessRecordEntryInterface
     store: StorageRecordEntryInterface
 
@@ -50,7 +50,7 @@ class MysqlPersistentBackend(Backend):
     @contextmanager
     def create_instance(cls, config: RuntimeConfig):
         with PersistentStorageRecordEntry.create_instance(config) as store:
-            with MysqlAccessRecordEntry.create_instance(config) as access:
+            with PostgresqlAccessRecordEntry.create_instance(config) as access:
                 yield cls(access=access, store=store)
 
     def _cleanup_failed_record(

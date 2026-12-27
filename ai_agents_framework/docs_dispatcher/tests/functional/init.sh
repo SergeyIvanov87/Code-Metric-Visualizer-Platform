@@ -13,8 +13,12 @@ echo -e "export WORK_DIR=${WORK_DIR}\nexport PERSISTENT_STORAGE_DIR=${PERSISTENT
 
 echo "Run tests:"
 RET=0
-for s in ${WORK_DIR}/test_*.py; do
-    pytest -s ${s}
+test_dir=$WORK_DIR
+if [[ ${DISPATCHER_RECOVERY_TESTS:-false} == true ]]; then
+    test_dir=$WORK_DIR/recovery
+fi
+for s in "$test_dir"/test_*.py; do
+    pytest -s "$s"
     VAL=$?
     if [ $VAL != 0 ]
     then

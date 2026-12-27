@@ -1,0 +1,22 @@
+# Apply after compose-functional.prod.yaml in a dedicated, disposable project.
+services:
+  postgres:
+    volumes:
+      - ./tests/functional/recovery/legacy.sql:/docker-entrypoint-initdb.d/10-legacy.sql:ro
+
+  docs-dispatcher-file-storage-permissions:
+    volumes:
+      - ./tests/functional/recovery/seed-document.sh:/seed-document.sh:ro
+    command: ["/bin/sh", "-ec", "sh /seed-document.sh && touch /tmp/ready && exec tail -f /dev/null"]
+
+  docs-dispatcher-functional-tester:
+    environment:
+      DISPATCHER_RECOVERY_TESTS: "true"
+
+volumes:
+  api.pmccabe_collector.project.ai-agents-framework.rag-dispatcher.persistent-store-data.test:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=8m

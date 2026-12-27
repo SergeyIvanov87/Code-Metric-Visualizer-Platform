@@ -10,7 +10,7 @@ ARG SCRIPT_GEN_LOC=services
 RUN apk add --no-cache coreutils python3 dos2unix
 RUN apk add --no-cache inotify-tools bash
 RUN apk add --no-cache busybox-openrc alpine-conf doas
-RUN apk add --no-cache perl py3-sqlalchemy
+RUN apk add --no-cache perl py3-sqlalchemy py3-psycopg2
 
 #SHELL ["/bin/bash", "-c"]
 

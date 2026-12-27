@@ -47,7 +47,7 @@ Directory events and directory uploads have deliberately different data ownershi
 
 ## Agentic RAG
 
-Start with [wrappers](../ai_agents_framework/ai_agent/sources/fs_api_wrappers.py), then the matching dispatcher entrypoint and backend command. The dispatcher selects its backend through [configuration code](../ai_agents_framework/docs_dispatcher/sources/backend/dispatcher/config.py) and [backend specs](../ai_agents_framework/docs_dispatcher/sources/backend/dispatcher/README.md). The `mysql_persistent` composition binds the access and store interfaces to MySQL access and persistent file storage. Top-level scripts call the selected access/store interface methods directly; schemas and utilities live in `backend/interfaces/{access,store}`; concrete implementations live in `backend/interfaces_impl/{access/mysql,store/persistent}`. Its default database URI is SQLite.
+Start with [wrappers](../ai_agents_framework/ai_agent/sources/fs_api_wrappers.py), then the matching dispatcher entrypoint and backend command. The dispatcher selects its backend through [configuration code](../ai_agents_framework/docs_dispatcher/sources/backend/dispatcher/config.py) and [backend specs](../ai_agents_framework/docs_dispatcher/sources/backend/dispatcher/README.md). The `postgresql_persistent` composition binds the access and store interfaces to PostgreSQL and persistent file storage. Top-level scripts call the selected access/store interface methods directly; schemas and utilities live in `backend/interfaces/{access,store}`; concrete implementations live in `backend/interfaces_impl/{access/postgresql,store/persistent}`. The Compose stacks start PostgreSQL before the dispatcher synchronizes metadata.
 
 [Reconciliation](../ai_agents_framework/ai_agent/sources/rag_sync.py) maps dispatcher chunk records to Chroma IDs and metadata. Keep stale-ID deletion after successful source enumeration, including all pages. Focused tests exercise fake collections; service tests are still needed for live storage integration.
 
@@ -77,7 +77,7 @@ tester before execution.
 | REST | `rest_api/compose-functional.test.yaml` | `rest-api-functional-service-tester` |
 | Broker | `service_broker/compose-functional.test.yaml` | `service-broker-functional-tester` |
 | Agent RAG deletion and API wrappers | `ai_agents_framework/ai_agent/compose-functional.test.yaml` | `ai_agent-functional-tester` |
-| Dispatcher interfaces | `ai_agents_framework/docs_dispatcher/compose-unit.test.yaml` | `docs-dispatcher-unit-tester` |
+| Dispatcher upgrade and recovery | Dispatcher functional Compose file plus [recovery overlay](../ai_agents_framework/docs_dispatcher/tests/functional/recovery/compose.yaml) | `docs-dispatcher-functional-tester` |
 | Dispatcher | `ai_agents_framework/docs_dispatcher/compose-functional.prod.yaml` | `docs-dispatcher-functional-tester` |
 | Vector store | `ai_agents_framework/RAG/compose-functional.test.yaml` | `rag-functional-tester` |
 | All isolated services | `compose-functional.test.yaml` | `test_aggregator` |

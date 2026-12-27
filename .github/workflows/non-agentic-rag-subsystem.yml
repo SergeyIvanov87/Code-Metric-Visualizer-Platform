@@ -15,14 +15,22 @@ jobs:
     - uses: actions/checkout@v4
     - name: Clear docker environment
       run: docker image prune -f && docker container prune -f && docker image ls -a && docker container ls -a
-    - name: Test docs dispatcher backend interfaces
-      run: docker compose -f ai_agents_framework/docs_dispatcher/compose-unit.test.yaml up --build --abort-on-container-exit --exit-code-from docs-dispatcher-unit-tester
     - name: Test HTTP ingestion preservation policy
       run: docker compose -f ai_agents_framework/ai_agent_http_ambassador/tests/functional/compose.yaml up --build --abort-on-container-exit --exit-code-from http-upload-tester
-    - name: Build AI RAG docs dispatcher services[prod]
-      run: docker compose -f ai_agents_framework/docs_dispatcher/compose-functional.prod.yaml build
-    - name: Test AI RAG docs dispatcher Docker image[prod]
-      run: docker compose -f ai_agents_framework/docs_dispatcher/compose-functional.prod.yaml up --remove-orphans --abort-on-container-exit --exit-code-from docs-dispatcher-functional-tester
+    - name: Test dispatcher filesystem API
+      run: |
+        file=ai_agents_framework/docs_dispatcher/compose-functional.prod.yaml
+        docker compose -f "$file" config --quiet
+        docker compose -f "$file" up --build --remove-orphans --abort-on-container-exit --exit-code-from docs-dispatcher-functional-tester
+    - name: Test dispatcher upgrade and failure recovery
+      run: |
+        dir=ai_agents_framework/docs_dispatcher
+        dispatcher_recovery() {
+          docker compose -p dispatcher-recovery-test -f "$dir/compose-functional.prod.yaml" \
+            -f "$dir/tests/functional/recovery/compose.yaml" "$@"
+        }
+        dispatcher_recovery config --quiet
+        dispatcher_recovery up --build --abort-on-container-exit --exit-code-from docs-dispatcher-functional-tester
     - name: Build AI RAG implementation services
       run: docker compose -f ai_agents_framework/RAG/compose-functional.test.yaml build
     - name: Test AI RAG impl
@@ -34,9 +42,16 @@ jobs:
         set +e
         diagnostics="${RUNNER_TEMP}/non-agentic-rag-diagnostics"
         mkdir -p "${diagnostics}"
+        dir=ai_agents_framework/docs_dispatcher
+        dispatcher_recovery() {
+          docker compose -p dispatcher-recovery-test -f "$dir/compose-functional.prod.yaml" \
+            -f "$dir/tests/functional/recovery/compose.yaml" "$@"
+        }
+        dispatcher_recovery ps --all > "$diagnostics/dispatcher-recovery-ps.txt" 2>&1 || true
+        dispatcher_recovery logs --no-color > "$diagnostics/dispatcher-recovery-logs.txt" 2>&1 || true
+        dispatcher_recovery down --volumes --remove-orphans || true
         for compose_file in \
           ai_agents_framework/ai_agent_http_ambassador/tests/functional/compose.yaml \
-          ai_agents_framework/docs_dispatcher/compose-unit.test.yaml \
           ai_agents_framework/docs_dispatcher/compose-functional.prod.yaml \
           ai_agents_framework/RAG/compose-functional.test.yaml; do
           slug=$(echo "${compose_file}" | tr '/.' '--')

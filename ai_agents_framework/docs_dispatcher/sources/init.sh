@@ -35,6 +35,19 @@ source ${OPT_DIR}/shell_utils/init_utils.sh
 
 echo "set premature cleanup handlers..."
 rm -f ${README_FILE_PATH}
+
+# Older settings volumes predate the PostgreSQL specification. Keep local overrides.
+if [[ ${DISPATCHER_BACKEND:-} == postgresql_persistent ]]; then
+    spec=backends/postgresql_persistent.yaml
+    if [[ ! -e "$DISPATCHER_SETTINGS_DIR/$spec" ]]; then
+        mkdir -p "$DISPATCHER_SETTINGS_DIR/backends" || exit 1
+        cp "$WORK_DIR/backend/dispatcher/$spec" "$DISPATCHER_SETTINGS_DIR/$spec" || exit 1
+    fi
+fi
+
+# Rebuild the PostgreSQL index before accepting requests or publishing readiness.
+"${WORK_DIR}/sync.py" || exit 1
+
 doas -u root env PYTHONPATH=${PYTHONPATH} SHARED_API_DIR=${SHARED_API_DIR} MAIN_SERVICE_NAME=${MAIN_SERVICE_NAME} ${OPT_DIR}/api_management.py "${INNER_API_SCHEMA_DIR}" ${MAIN_SERVICE_NAME} ${SHARED_API_DIR} &
 api_management_pid=$!
 while true
@@ -69,10 +82,6 @@ doas -u root env PYTHONPATH=${PYTHONPATH} SHARED_API_DIR=${SHARED_API_DIR} MAIN_
 doas -u root chown -R $USER:$GROUPNAME "${SERVICE_SHARED_API_PATH}"
 
 launch_fs_api_services SERVICE_WATCH_PIDS "${WORK_DIR_TMP}/services/"
-
-# sync data
-${WORK_DIR}/sync.py
-
 
 echo -e "${BBlue}Populating README file...${Color_Off}"
 ${OPT_DIR}/make_api_readme.py ${INNER_API_SCHEMA_DIR}  | ( umask 0033; cat >> ${README_FILE_PATH} )

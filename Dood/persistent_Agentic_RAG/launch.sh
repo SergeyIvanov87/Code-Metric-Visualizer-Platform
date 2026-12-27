@@ -64,7 +64,7 @@ build() (
         echo 'Build requires this folder at Dood/persistent_Agentic_RAG in the source repository.' >&2
         exit 1
     }
-    trap 'rm -f "$HERE/images.tar.tmp" "$HERE/llm-backend.tmp"' EXIT
+    trap 'rm -f "$HERE/images.tar.tmp" "$HERE/llm-backend.tmp" "$HERE/stack.bundle.yaml.tmp"' EXIT
 
     build_image -t persistent-rag/agent:local -f "$ROOT/ai_agents_framework/ai_agent/Dockerfile" "$ROOT"
     set -- --build-arg "LLM_BACKEND=$backend"
@@ -84,13 +84,21 @@ build() (
     build_image --build-context common="$ROOT/common" -t persistent-rag/rest-api:local -f "$ROOT/rest_api/Dockerfile.isolated" "$ROOT/rest_api"
     build_image -t persistent-rag/ai-agent-http-ambassador:local -f "$ROOT/ai_agents_framework/ai_agent_http_ambassador/Dockerfile" "$ROOT"
     build_image -t persistent-rag/http-api-gateway-controller:local -f "$ROOT/fs_api_proxy/http_api_gateway/Dockerfile.controller" "$ROOT"
-    docker pull envoyproxy/envoy:v1.36.0
-    docker save -o "$HERE/images.tar.tmp" persistent-rag/agent:local "persistent-rag/chat-agent:$backend" \
-        persistent-rag/dispatcher:local persistent-rag/rag:local \
-        persistent-rag/file-uploader:local persistent-rag/rest-api:local \
-        persistent-rag/ai-agent-http-ambassador:local persistent-rag/http-api-gateway-controller:local \
-        envoyproxy/envoy:v1.36.0
+    # Resolve dispatcher includes while the source tree is available. The
+    # controller still selects its API volume and inference backend at runtime.
+    docker compose -f "$HERE/stack.yaml" config --no-interpolate --no-normalize --no-path-resolution > "$HERE/stack.bundle.yaml.tmp"
+    images=$(LLM_BACKEND="$backend" docker compose -f "$HERE/stack.bundle.yaml.tmp" config --images)
+    set --
+    for image in $(printf '%s\n' "$images" | sort -u); do
+        case "$image" in
+            persistent-rag/*) ;;
+            *) docker pull "$image" ;;
+        esac
+        set -- "$@" "$image"
+    done
+    docker save -o "$HERE/images.tar.tmp" "$@"
     printf '%s\n' "$backend" > "$HERE/llm-backend.tmp"
+    mv "$HERE/stack.bundle.yaml.tmp" "$HERE/stack.bundle.yaml"
     mv "$HERE/images.tar.tmp" "$HERE/images.tar"
     mv "$HERE/llm-backend.tmp" "$HERE/llm-backend"
     compose build rag
