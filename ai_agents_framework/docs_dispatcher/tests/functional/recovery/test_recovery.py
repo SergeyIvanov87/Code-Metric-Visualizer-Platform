@@ -1,4 +1,4 @@
-"""Public API regressions requiring a seeded database or bounded document volume."""
+"""Public API regressions requiring a database fault or bounded document volume."""
 
 import os
 import tempfile
@@ -6,16 +6,6 @@ import tempfile
 import pytest
 
 import dispatcher_api as api
-
-
-def test_pre_type_schema_upgrades_at_startup(created_record_ids):
-    assert api.execute_text_api("read_id", {"id": 1}) == "legacy"
-    doc = api.put_doc_as_doc_data("new", doc_type="markdown")
-    created_record_ids.append(doc)
-    rows = {d["id"]: d for d in api.execute_json_api("get_docs")["docs"]}
-    assert rows[1] == {"id": 1, "file_uri": "legacy.txt", "type": "", "chunks": []}
-    assert rows[doc]["type"] == "markdown"
-    assert api.execute_text_api("read_id", {"id": doc}) == "new"
 
 
 def leave_one_block_on_test_volume(file):
@@ -27,21 +17,30 @@ def leave_one_block_on_test_volume(file):
 
 @pytest.mark.parametrize("stage", ["database", "storage"])
 @pytest.mark.parametrize("preserve", [0, 2])
-def test_failed_uri_write_respects_source_ownership(stage, preserve, created_record_ids):
+def test_failed_uri_write_respects_source_ownership(stage, preserve, created_record_ids, postgres_connection):
     source = api.STORAGE_ROOT / "staging.txt"
     original = " \nисходный документ\t\n".encode()
     source.write_bytes(original)
     before = api.storage_record_ids()
     try:
         args = {"-URI": str(source), "-preserveOriginal": preserve}
-        with tempfile.TemporaryFile(dir=api.STORAGE_ROOT) as filler:
-            if stage == "storage":
+        if stage == "storage":
+            with tempfile.TemporaryFile(dir=api.STORAGE_ROOT) as filler:
                 leave_one_block_on_test_volume(filler)
                 expected_error = "No space left"
-            else:
-                args["-doc_type"] = "t" * 256
-                expected_error = "value too long"
-            response = api.execute_json_api("put_doc", args)
+                response = api.execute_json_api("put_doc", args)
+        else:
+            args["-doc_type"] = "application/x-recovery-test"
+            expected_error = "fixture_refuse_insert"
+            with postgres_connection.cursor() as cursor:
+                cursor.execute("""
+                    ALTER TABLE files ADD CONSTRAINT fixture_refuse_insert
+                    CHECK (mime_type <> 'application/x-recovery-test')
+                """)
+                try:
+                    response = api.execute_json_api("put_doc", args)
+                finally:
+                    cursor.execute("ALTER TABLE files DROP CONSTRAINT fixture_refuse_insert")
         assert response["error_code"] != 0
         assert expected_error in response["error_msg"]
         assert api.storage_record_ids() == before
@@ -65,16 +64,41 @@ def test_failed_inline_write_cleans_partial_record(created_record_ids):
     api.assert_sync_is_clean(len(before))
 
 
-def test_database_delete_failure_allows_retry(created_record_ids):
+def test_database_delete_failure_allows_retry(created_record_ids, postgres_connection):
     doc = api.put_doc_as_doc_data("keep", filename="fail-first-delete.txt")
     created_record_ids.append(doc)
-    result = api.execute_json_api("delete_doc", {"-ids": doc})
-    assert result["error_code"] == 1 and result["not_found"] == []
-    assert f"fixture refused deletion of id {doc}" in result["error_msg"]
-    assert not api.record_dir(doc).exists()
-    assert api.execute_json_api("get_doc_info", {"-doc_ids": doc})["inconsistent"] == [doc]
-    retried = api.delete_docs(doc)
-    assert retried["deleted from DB"] == 1 and retried["deleted from storage"] == 0
+    chunk = api.attach_chunk(doc, "keep", "survives_failed_delete")
+    created_record_ids.append(chunk)
+    with postgres_connection.cursor() as cursor:
+        cursor.execute("""
+            CREATE SEQUENCE deletion_attempt;
+            CREATE FUNCTION fail_first_marked_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF nextval('deletion_attempt') = 1 THEN
+                    RAISE EXCEPTION 'fixture refused deletion of id %', OLD.id;
+                END IF;
+                RETURN OLD;
+            END;
+            $$;
+            CREATE TRIGGER reject_delete BEFORE DELETE ON files
+                FOR EACH ROW EXECUTE FUNCTION fail_first_marked_delete();
+        """)
+        try:
+            result = api.execute_json_api("delete_doc", {"-ids": doc})
+            assert result["error_code"] == 1 and result["not_found"] == []
+            assert f"fixture refused deletion of id {doc}" in result["error_msg"]
+            api.assert_storage_absent(doc, chunk)
+            info = api.execute_json_api("get_doc_info", {"-doc_ids": doc})
+            assert info["inconsistent"] == [doc]
+            assert info[str(doc)]["info"]["chunks"] == [chunk]
+            retried = api.delete_docs(doc)
+            assert retried["deleted from DB"] == 2 and retried["deleted from storage"] == 0
+        finally:
+            cursor.execute("""
+                DROP TRIGGER reject_delete ON files;
+                DROP FUNCTION fail_first_marked_delete();
+                DROP SEQUENCE deletion_attempt;
+            """)
 
 
 @pytest.mark.parametrize("block_chunk", [False, True])

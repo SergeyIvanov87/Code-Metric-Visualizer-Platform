@@ -1,8 +1,10 @@
 from id_ranges import IdSelection, expand_ids
 
 from contextlib import contextmanager
+from hashlib import file_digest, sha256
 from pathlib import Path
 import shutil
+from tempfile import NamedTemporaryFile
 from typing import Iterable
 
 from interfaces import RuntimeConfig
@@ -165,9 +167,43 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
     def get_all_records(self) -> dict[int, RecordSchema]:
         records = {}
         for directory in self.directories(self.directory):
+            if not directory.name.isascii() or not directory.name.isdecimal():
+                continue
             record = RecordSchema(**type(self)(directory).read_fields())
             records[record.id] = record
         return records
+
+    def chunk_locations(self, record_ids: Iterable[int] | None = None) -> dict[int, tuple[int, int]]:
+        """Resolve numeric API handles to file IDs and chunk positions."""
+        directory = self.directory / ".chunk-ids"
+        paths = directory.glob("*") if record_ids is None else (directory / str(uid) for uid in record_ids)
+        locations = {}
+        for path in paths:
+            if not path.name.isascii() or not path.name.isdecimal():
+                continue
+            try:
+                parent_id, chunk_index = map(int, path.read_text(encoding="ascii").split())
+            except FileNotFoundError:
+                continue
+            locations[int(path.name)] = (parent_id, chunk_index)
+        return locations
+
+    def save_chunk_location(self, record_id: int, parent_id: int, chunk_index: int) -> None:
+        directory = self.directory / ".chunk-ids"
+        directory.mkdir(exist_ok=True)
+        with NamedTemporaryFile(mode="w", encoding="ascii", dir=directory, delete=False) as pending:
+            temporary = Path(pending.name)
+            try:
+                pending.write(f"{parent_id} {chunk_index}\n")
+                pending.close()
+                temporary.replace(directory / str(record_id))
+            finally:
+                temporary.unlink(missing_ok=True)
+
+    def delete_chunk_locations(self, record_ids: Iterable[int]) -> None:
+        directory = self.directory / ".chunk-ids"
+        for uid in record_ids:
+            (directory / str(uid)).unlink(missing_ok=True)
 
     def _get_chunk_ids(self, document_ids: Iterable[int]) -> dict[int, list[int]]:
         requested_ids = _unique_ids(document_ids)
@@ -239,6 +275,31 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
     def read_record_data(self, record: RecordSchema) -> bytes:
         entry = self._entry(record.id)
         return entry.document_path().read_bytes()
+
+    def payload_path(self, record_id: int) -> Path:
+        return self._entry(record_id).document_path()
+
+    def hash_payload(
+        self, record_id: int, chunks: Iterable[RecordSchema] = ()
+    ) -> tuple[bytes, dict[int, bytes]]:
+        chunk_hashes = {}
+        with self.payload_path(record_id).open("rb") as payload:
+            file_hash = file_digest(payload, "sha256").digest()
+            payload_size = payload.seek(0, 2)
+            for chunk in chunks:
+                if chunk.offset < 0 or chunk.size < 0 or chunk.offset + chunk.size > payload_size:
+                    raise ValueError(f"Chunk id={chunk.id} has an invalid byte range for document id={record_id}")
+                payload.seek(chunk.offset)
+                chunk_hash = sha256()
+                remaining = chunk.size
+                while remaining:
+                    block = payload.read(min(remaining, 1024 * 1024))
+                    if not block:
+                        raise ValueError(f"Document id={record_id} was truncated while hashing chunk id={chunk.id}")
+                    chunk_hash.update(block)
+                    remaining -= len(block)
+                chunk_hashes[chunk.id] = chunk_hash.digest()
+        return file_hash, chunk_hashes
 
     def document_path(self) -> Path:
         return self.directory / self.payload

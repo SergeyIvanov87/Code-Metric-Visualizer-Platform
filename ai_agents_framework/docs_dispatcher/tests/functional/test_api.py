@@ -59,7 +59,7 @@ def test_put_documents_as_uri_create_matching_storage_records(created_record_ids
 
     before_ids = api.storage_record_ids()
     doc_0_dispatcher_available_uri = api.STORAGE_ROOT / "doc 0 with spaces.MD"
-    shutil.copy(doc_0_uri, doc_0_dispatcher_available_uri)
+    shutil.copyfile(doc_0_uri, doc_0_dispatcher_available_uri)
     doc_0_id = api.put_doc_by_uri(doc_0_dispatcher_available_uri)
     created_record_ids.append(doc_0_id)
     assert doc_0_dispatcher_available_uri.read_text() == doc_0
@@ -68,7 +68,7 @@ def test_put_documents_as_uri_create_matching_storage_records(created_record_ids
     api.assert_sync_is_clean(len(before_ids) + 1)
 
     doc_1_dispatcher_available_uri = api.STORAGE_ROOT / 'doc 1 "quoted" \\ path.txt'
-    shutil.copy(doc_1_uri, doc_1_dispatcher_available_uri)
+    shutil.copyfile(doc_1_uri, doc_1_dispatcher_available_uri)
     doc_1_id = api.put_doc_by_uri(doc_1_dispatcher_available_uri, preserveOriginal=0)
     created_record_ids.append(doc_1_id)
     assert not doc_1_dispatcher_available_uri.exists()
@@ -278,8 +278,8 @@ def test_get_doc_info_recovers_info_for_inconsistent_documents(created_record_id
             "error_code": 1,
             "status": "Not found in the doc storage: file storage",
             "info": {
-                "file_uri": str(db_only_uri),
-                "type": "json",
+                "file_uri": str(db_only_record_dir / "payload.storage_bin"),
+                "type": "application/json",
                 "chunks": [db_only_chunk_id],
             },
         },
@@ -391,7 +391,7 @@ def test_sync_recreates_db_records_added_to_storage(created_record_ids):
     created_record_ids.append(lost)
     assert api.sync()["created"] == 1
     shutil.rmtree(api.record_dir(lost))
-    (api.record_dir(doc_id) / "doc_type").write_text("markdown")
+    (api.record_dir(doc_id) / "doc_type").write_text("application/json")
     (api.record_dir(chunk_id) / "offset").write_text("7")
     (api.record_dir(chunk_id) / "size").write_text("8")
     restored = lost + 1
@@ -404,7 +404,7 @@ def test_sync_recreates_db_records_added_to_storage(created_record_ids):
         "storage size": len(before_ids) + 4,
     }
     documents = {row["id"]: row for row in api.execute_json_api("get_docs")["docs"]}
-    assert documents[doc_id]["type"] == "markdown"
+    assert documents[doc_id]["type"] == "application/json"
     assert restored in documents and lost not in documents
     assert api.execute_text_api("read_id", {"id": chunk_id}) == "document"
     api.assert_sync_is_clean()

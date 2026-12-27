@@ -2,8 +2,8 @@
 
 The `postgresql_persistent` backend pairs PostgreSQL with persistent
 file storage. Its `PostgresqlPersistentBackend` implements
-the abstract `Backend` contract and owns the lifecycle of the selected access and
-store implementations; it contains no database, filesystem, or command operations.
+the abstract `Backend` contract and coordinates operations across the selected
+access and store implementations, which own SQL and payload I/O respectively.
 
 ## Layout
 
@@ -99,7 +99,18 @@ Both interfaces declare the shared `RecordSchema` through `record_schema`.
 | Type | `doc_type` |
 
 Access allocates IDs. A full document's parent ID equals its own ID; chunks
-refer to a parent and byte range. The persistent layout uses numeric record
+refer to a parent and byte range. In PostgreSQL, `files` stores the unique
+payload path, SHA-256 hash, MIME type and generation UUID. The persistent
+dispatcher reads its logical URI and input type from the document sidecar.
+If the sidecar is missing, it reports the indexed path and MIME type.
+`chunks` stores the parent ID, chunk position, hash, generation and JSONB
+region of interest and metadata. Its primary key
+`{parent_id}:{chunk_index}:{chunk_hash_hex}` identifies the chunk in PostgreSQL.
+The persistent store resolves numeric API IDs to file IDs and chunk positions
+through its `.chunk-ids` directory. This keeps a numeric handle valid across
+content changes and allows deletion to be retried after payload removal.
+
+The persistent layout uses numeric record
 directories containing `file_uri`, `parentId`, `offset`, `size`, `metadata`, and
 `doc_type` property files. Document bytes are stored under the fixed name
 `payload.storage_bin`; chunk records use an empty file with that same name.
@@ -164,16 +175,17 @@ Stop writes and back up the database and document volume. Use an empty, dedicate
 PostgreSQL database and keep the original document volume at `/mnt/file_storage`.
 Remove any previous backend selector override. Compose selects the PostgreSQL
 specification and the dispatcher adds it to older settings volumes when absent.
-Verify the volume mount before starting. Sync deletes index rows whose files are
-missing. It restores document and chunk IDs from the files and advances the
-sequence beyond those IDs. It does not import rows from the old database.
+Verify the volume mount before starting. On a fresh database the dispatcher
+creates `files` and `chunks`. Sync reads persistent payloads and sidecars to
+build the index, derives chunk byte ranges and hashes, and advances the ID
+sequence beyond any restored storage records.
 
 ## Existing tests
 
 Dispatcher-specific cases live in `tests/functional/`. The functional tester
 exercises the running service with disposable PostgreSQL and document storage.
-Use the normal configuration for the API contract and the recovery overlay for
-legacy startup and partial write/delete failures. See the
+Use the normal configuration for the API contract and PostgreSQL metadata, and
+the recovery overlay for partial write and delete failures. See the
 [functional test commands](../../../README.md#functional-tests).
 
 ## ID selections

@@ -1,17 +1,18 @@
-"""PostgreSQL implementation of the database-neutral record access contract."""
+"""PostgreSQL operations for the file registry and its chunk metadata."""
 
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterable, Mapping
+from uuid import UUID, uuid4
 
-from id_ranges import IdSelection, expand_ids
-from sqlalchemy import func, text
+from sqlalchemy import delete, func, or_, select, text
+from sqlalchemy.dialects.postgresql import insert
 
 from interfaces import RuntimeConfig
 from interfaces.access import AccessRecordEntryInterface
-from interfaces.schema import RecordSchema
+from interfaces.schema.index import ChunkEntry, FileEntry, IndexEntry, IndexId, chunk_identifier
 from . import database
-from .models import FileRecord
+from .models import ChunkRecord, FileRecord, record_ids
 
 
 class PostgresqlAccessRecordEntry(AccessRecordEntryInterface):
@@ -35,212 +36,269 @@ class PostgresqlAccessRecordEntry(AccessRecordEntryInterface):
         finally:
             engine.dispose()
 
-    def create_unique_ids(self, count: int = 1) -> Iterable[int]:
-        if count < 0:
-            raise ValueError("count must be greater than or equal to 0")
-
-        records = [FileRecord(file_path="") for _ in range(count)]
-        if not records:
-            return ()
-
+    @contextmanager
+    def _write(self):
         try:
-            self.session.add_all(records)
-            self.session.flush()
-            unique_ids = tuple(int(record.id) for record in records)
+            yield
             self.session.commit()
-        except Exception:
+        except BaseException:
             self.session.rollback()
             raise
 
-        return unique_ids
+    def begin_file_sync(
+        self, filepath: str, file_hash: bytes, mime_type: str
+    ) -> tuple[int, UUID] | None:
+        """Register a new file version, or return None for an unchanged hash."""
+        incoming = insert(FileRecord).values(
+            filepath=filepath, file_hash=file_hash, mime_type=mime_type, generation_id=uuid4()
+        )
+        statement = incoming.on_conflict_do_update(
+            index_elements=[FileRecord.filepath],
+            set_={
+                "file_hash": incoming.excluded.file_hash,
+                "generation_id": incoming.excluded.generation_id,
+                "mime_type": incoming.excluded.mime_type,
+                "updated_at": func.now(),
+            },
+            where=FileRecord.file_hash != incoming.excluded.file_hash,
+        ).returning(FileRecord.id, FileRecord.generation_id)
+        with self._write():
+            row = self.session.execute(statement).one_or_none()
+            return (row.id, row.generation_id) if row is not None else None
 
-    def create_records_by_ids(
-        self,
-        records_by_id: Mapping[int, RecordSchema],
-    ) -> int:
-        if not records_by_id:
-            return 0
+    def _lock_generation(self, parent_id: int, generation_id: UUID) -> bool:
+        # Compatible with other chunk writers. A file generation change must
+        # wait until the chunk write or cleanup commits.
+        self.session.execute(text("LOCK TABLE files IN ROW EXCLUSIVE MODE"))
+        statement = (
+            select(FileRecord.id)
+            .where(FileRecord.id == parent_id, FileRecord.generation_id == generation_id)
+            .with_for_update(read=True)
+        )
+        return self.session.scalar(statement) is not None
 
-        record_ids = tuple(int(record_id) for record_id in records_by_id)
-        try:
-            # Block concurrent ID allocation until the restore and sequence update finish.
-            self.session.execute(text("LOCK TABLE file_records IN SHARE ROW EXCLUSIVE MODE"))
+    def upsert_chunk(
+        self, parent_id: int, generation_id: UUID, chunk_index: int,
+        chunk_hash: bytes, roi: dict, metadata: dict | None = None,
+    ) -> str | None:
+        """Store an ROI for the current generation. A superseded worker returns None."""
+        chunk_id = chunk_identifier(parent_id, chunk_index, chunk_hash)
+        incoming = insert(ChunkRecord).values(
+            chunk_id=chunk_id, parent_id=parent_id, generation_id=generation_id,
+            chunk_index=chunk_index, chunk_hash=chunk_hash, roi=roi,
+            metadata_json=metadata if metadata is not None else {},
+        )
+        with self._write():
+            if not self._lock_generation(parent_id, generation_id):
+                return None
+            self.session.execute(incoming.on_conflict_do_update(
+                index_elements=[ChunkRecord.chunk_id],
+                set_={
+                    "generation_id": incoming.excluded.generation_id,
+                    "roi": incoming.excluded.roi,
+                    "metadata": incoming.excluded.metadata,
+                },
+            ))
+        return chunk_id
 
-            existing_ids = [
-                int(record_id)
-                for (record_id,) in (
-                    self.session.query(FileRecord.id)
-                    .filter(FileRecord.id.in_(record_ids))
-                    .all()
-                )
-            ]
-            if existing_ids:
-                raise ValueError(
-                    f"Records with ids={existing_ids} already exist"
-                )
-
-            rows = [
-                FileRecord(
-                    id=record_id,
-                    file_path=str(record.file_uri),
-                    offset=record.offset,
-                    size=record.size,
-                    parent_id=record.parent_id,
-                    metadata_json=record.metadata,
-                    doc_type=record.doc_type,
-                )
-                for record_id, record in records_by_id.items()
-            ]
-            self.session.add_all(rows)
-            # Explicit IDs bypass BIGSERIAL. Never rewind past previously allocated IDs.
-            self.session.flush()
-            self.session.execute(text("""
-                SELECT setval(seq, max_id)
-                FROM (
-                    SELECT pg_get_serial_sequence('file_records', 'id')::regclass AS seq,
-                           max(id) AS max_id
-                    FROM file_records
-                ) AS restored
-                WHERE max_id > COALESCE(pg_sequence_last_value(seq), 0)
-            """))
-            self.session.commit()
-        except Exception:
-            self.session.rollback()
-            raise
-
-        return len(rows)
-
-    def update_record_by_id(self, unique_id: int, record: RecordSchema) -> int:
-        return self.update_records_by_ids({unique_id: record})
-
-    def update_records_by_ids(self, records_by_id: Mapping[int, RecordSchema]) -> int:
-        if not records_by_id:
-            return 0
-
-        try:
-            rows = (
-                self.session.query(FileRecord)
-                .filter(FileRecord.id.in_(tuple(records_by_id)))
-                .all()
+    def get_chunks(self, chunk_ids: Iterable[str], *, include_stale: bool = False) -> dict[str, dict]:
+        """Resolve vector IDs to file paths, hashes and ROIs."""
+        ids = tuple(chunk_ids)
+        if not ids:
+            return {}
+        statement = (
+            select(
+                ChunkRecord.chunk_id, ChunkRecord.parent_id, ChunkRecord.chunk_index,
+                ChunkRecord.generation_id, ChunkRecord.chunk_hash, ChunkRecord.roi,
+                ChunkRecord.metadata_json.label("metadata"), FileRecord.filepath, FileRecord.file_hash,
             )
-            for row in rows:
-                record = records_by_id[int(row.id)]
-                row.file_path = str(record.file_uri)
-                row.offset = record.offset
-                row.size = record.size
-                row.parent_id = record.parent_id
-                row.metadata_json = record.metadata
-                row.doc_type = record.doc_type
-            self.session.commit()
-        except Exception:
-            self.session.rollback()
-            raise
+            .join(FileRecord, FileRecord.id == ChunkRecord.parent_id)
+            .where(ChunkRecord.chunk_id.in_(ids))
+        )
+        if not include_stale:
+            statement = statement.where(ChunkRecord.generation_id == FileRecord.generation_id)
+        return {row["chunk_id"]: dict(row) for row in self.session.execute(statement).mappings()}
 
-        return len(rows)
+    def delete_stale_chunks(self, parent_id: int, generation_id: UUID) -> list[str]:
+        """Remove older chunks only if the caller still owns the file generation."""
+        with self._write():
+            if not self._lock_generation(parent_id, generation_id):
+                return []
+            statement = (
+                delete(ChunkRecord)
+                .where(ChunkRecord.parent_id == parent_id, ChunkRecord.generation_id != generation_id)
+                .returning(ChunkRecord.chunk_id)
+            )
+            return list(self.session.scalars(statement))
 
-    def get_records(self, record_ids: IdSelection) -> list[RecordSchema]:
-        rows = self.session.query(FileRecord).filter(FileRecord.id.in_(expand_ids(record_ids))).all()
-        return [self._record(row) for row in rows]
+    @contextmanager
+    def persistent_write(self, *, reconcile: bool = False):
+        """Keep ID allocation and persistent writes ordered with disk reconciliation."""
+        with self._write():
+            if reconcile:
+                self.session.execute(text("LOCK TABLE files IN SHARE ROW EXCLUSIVE MODE"))
+                self.session.execute(text("LOCK TABLE chunks IN SHARE ROW EXCLUSIVE MODE"))
+            else:
+                self.session.execute(text("LOCK TABLE files IN ROW EXCLUSIVE MODE"))
+            yield
 
-    def get_all_records(self) -> list[RecordSchema]:
-        return [self._record(row) for row in self.session.query(FileRecord).all()]
+    def create_unique_ids(self, count: int = 1) -> tuple[int, ...]:
+        if count < 0:
+            raise ValueError("ID count must be nonnegative")
+        return tuple(self.session.scalar(select(record_ids.next_value())) for _ in range(count))
 
-    def delete_records(
-        self,
-        record_ids: IdSelection,
-        cascade_delete: bool = True,
-    ) -> tuple[int, list[int]]:
-        requested_ids = expand_ids(record_ids)
-        requested_records = self.get_records(requested_ids)
-        records_by_id = {
-            int(record.id): record
-            for record in requested_records
-        }
-        missing_ids = [
-            record_id
-            for record_id in requested_ids
-            if record_id not in records_by_id
-        ]
-        target_ids = list(records_by_id)
+    def advance_record_ids(self, highest_id: int) -> None:
+        # The reconciliation transaction excludes allocators and never rewinds the sequence.
+        self.session.execute(text("""
+            SELECT setval('doc_storage_record_id_seq', :highest_id)
+            WHERE :highest_id > COALESCE(pg_sequence_last_value('doc_storage_record_id_seq'), 0)
+        """), {"highest_id": highest_id})
 
-        if cascade_delete:
-            deleted_parent_ids = [
-                record_id
-                for record_id, record in records_by_id.items()
-                if record.id == record.parent_id
-            ]
-            if deleted_parent_ids:
-                chunk_rows = (
-                    self.session.query(FileRecord.id)
-                    .filter(
-                        FileRecord.parent_id.in_(deleted_parent_ids),
-                        FileRecord.id != FileRecord.parent_id,
-                    )
-                    .all()
-                )
-                target_ids.extend(int(record_id) for (record_id,) in chunk_rows)
-
-        target_ids = _unique_ids(target_ids)
-        deleted_count = self._delete_records(target_ids) if target_ids else 0
-
-        return deleted_count, missing_ids
+    def lock_documents(self, ids: Iterable[int]) -> None:
+        ids, _ = self._split_ids(ids)
+        statement = (
+            select(FileRecord.id)
+            .where(FileRecord.id.in_(ids))
+            .order_by(FileRecord.id)
+            .with_for_update(key_share=True)
+        )
+        self.session.execute(statement).all()
 
     @staticmethod
-    def _record(row) -> RecordSchema | None:
-        if row is None:
-            return None
-        return RecordSchema(
-            file_uri=row.file_path,
-            id=row.id,
-            offset=row.offset,
-            size=row.size,
-            parent_id=row.parent_id,
-            metadata=row.metadata_json,
-            doc_type=row.doc_type,
+    def _values(entry: IndexEntry) -> dict:
+        values = vars(entry).copy()
+        if isinstance(entry, ChunkEntry):
+            values["metadata_json"] = values.pop("metadata")
+        return values
+
+    def create_records_by_ids(self, records_by_id: Mapping[IndexId, IndexEntry]) -> int:
+        files, chunks = [], []
+        for record_id, entry in records_by_id.items():
+            if isinstance(entry, FileEntry):
+                entry_id = entry.id
+                files.append(FileRecord(**self._values(entry)))
+            else:
+                entry_id = entry.chunk_id
+                chunks.append(ChunkRecord(**self._values(entry)))
+            if record_id != entry_id:
+                raise ValueError(f"Entry ID {entry_id!r} does not match insert key {record_id!r}")
+        for rows in (files, chunks):
+            if rows:
+                self.session.add_all(rows)
+                self.session.flush()
+        return len(records_by_id)
+
+    def update_record_by_id(self, unique_id: IndexId, record: IndexEntry) -> int:
+        return self.update_records_by_ids({unique_id: record})
+
+    def update_records_by_ids(self, records_by_id: Mapping[IndexId, IndexEntry]) -> int:
+        updated = 0
+        for record_id, entry in records_by_id.items():
+            model = FileRecord if isinstance(entry, FileEntry) else ChunkRecord
+            row = self.session.get(model, record_id)
+            if row is None:
+                continue
+            values = self._values(entry)
+            if isinstance(entry, FileEntry):
+                if entry.id != record_id:
+                    raise ValueError("A file ID cannot change")
+                values["updated_at"] = func.now()
+            for field, value in values.items():
+                setattr(row, field, value)
+            updated += 1
+        self.session.flush()
+        return updated
+
+    @staticmethod
+    def _file_entry(row: FileRecord) -> FileEntry:
+        return FileEntry(row.id, row.filepath, row.file_hash, row.generation_id, row.mime_type)
+
+    @staticmethod
+    def _chunk_entry(row: ChunkRecord) -> ChunkEntry:
+        return ChunkEntry(
+            row.chunk_id, row.parent_id, row.chunk_index, row.generation_id,
+            row.chunk_hash, row.roi, row.metadata_json,
         )
 
-    def _get_chunk_ids(self, document_ids: Iterable[int]) -> dict[int, list[int]]:
-        requested_ids = _unique_ids(document_ids)
-        chunk_ids_by_document = {document_id: [] for document_id in requested_ids}
-        if not requested_ids:
-            return chunk_ids_by_document
+    @staticmethod
+    def _split_ids(record_ids: Iterable[IndexId]) -> tuple[list[int], list[str]]:
+        files, chunks = [], []
+        for record_id in dict.fromkeys(record_ids):
+            if isinstance(record_id, int):
+                # SQL file keys are signed bigints. An out-of-range API ID is absent.
+                if 0 <= record_id < 2**63:
+                    files.append(record_id)
+            else:
+                chunks.append(record_id)
+        return files, chunks
 
-        rows = (
-            self.session.query(FileRecord.parent_id, FileRecord.id)
-            .filter(
-                FileRecord.parent_id.in_(requested_ids),
-                FileRecord.id != FileRecord.parent_id,
+    def get_records(self, record_ids: Iterable[IndexId]) -> list[IndexEntry]:
+        file_ids, chunk_ids = self._split_ids(record_ids)
+        files = self.session.scalars(select(FileRecord).where(FileRecord.id.in_(file_ids))) if file_ids else ()
+        chunks = (
+            self.session.scalars(select(ChunkRecord).where(ChunkRecord.chunk_id.in_(chunk_ids)))
+            if chunk_ids else ()
+        )
+        return [self._file_entry(row) for row in files] + [self._chunk_entry(row) for row in chunks]
+
+    def get_all_records(self, *, filepath_prefix: str | None = None) -> list[IndexEntry]:
+        files = select(FileRecord)
+        chunks = select(ChunkRecord)
+        if filepath_prefix is not None:
+            inside_scope = FileRecord.filepath.startswith(filepath_prefix, autoescape=True)
+            files = files.where(inside_scope)
+            chunks = chunks.join(FileRecord, FileRecord.id == ChunkRecord.parent_id).where(inside_scope)
+        return [
+            *map(self._file_entry, self.session.scalars(files)),
+            *map(self._chunk_entry, self.session.scalars(chunks)),
+        ]
+
+    def get_document_chunks(self, document_ids: Iterable[int]) -> list[ChunkEntry]:
+        file_ids, _ = self._split_ids(document_ids)
+        if not file_ids:
+            return []
+        rows = self.session.scalars(
+            select(ChunkRecord)
+            .join(FileRecord, FileRecord.id == ChunkRecord.parent_id)
+            .where(
+                FileRecord.id.in_(file_ids),
+                FileRecord.generation_id == ChunkRecord.generation_id,
             )
-            .order_by(FileRecord.parent_id, FileRecord.id)
-            .all()
         )
-        for parent_id, chunk_id in rows:
-            chunk_ids_by_document[int(parent_id)].append(int(chunk_id))
+        return [self._chunk_entry(row) for row in rows]
 
-        return chunk_ids_by_document
+    def delete_records(self, record_ids: Iterable[IndexId]) -> tuple[int, list[IndexId]]:
+        requested_ids = list(dict.fromkeys(record_ids))
+        file_ids, chunk_ids = self._split_ids(requested_ids)
+        if not file_ids and not chunk_ids:
+            return 0, requested_ids
+        deleted_chunks = list(self.session.scalars(
+            delete(ChunkRecord).where(
+                ChunkRecord.chunk_id.in_(chunk_ids), ChunkRecord.parent_id.not_in(file_ids)
+            ).returning(ChunkRecord.chunk_id)
+        )) if chunk_ids else []
+        # Count child rows removed by the foreign key once per deleted file.
+        children = list(self.session.execute(
+            select(ChunkRecord.parent_id, ChunkRecord.chunk_id).where(ChunkRecord.parent_id.in_(file_ids))
+        )) if file_ids else []
+        deleted_files = list(self.session.scalars(
+            delete(FileRecord).where(FileRecord.id.in_(file_ids)).returning(FileRecord.id)
+        )) if file_ids else []
+        deleted_parents = set(deleted_files)
+        cascaded = {chunk_id for parent_id, chunk_id in children if parent_id in deleted_parents}
+        affected = deleted_parents | set(deleted_chunks) | cascaded
+        return len(affected), [uid for uid in requested_ids if uid not in affected]
 
-    def document_page(self, offset: int, limit: int) -> tuple[int, list[RecordSchema]]:
-        total = self.session.query(func.count(FileRecord.id)).filter(FileRecord.id == FileRecord.parent_id).scalar()
+    def document_page(
+        self, offset: int, limit: int, *, filepath_prefix: str | None = None
+    ) -> tuple[int, list[FileEntry]]:
         if offset < 0 or limit < -1:
             raise ValueError("Invalid document pagination")
-        row_limit = 9223372036854775807 if limit == -1 else limit
-        statement = (
-            "SELECT * FROM file_records WHERE id = parent_id ORDER BY id "
-            f"LIMIT {int(row_limit)} OFFSET {int(offset)}"
-        )
-        rows = self.session.query(FileRecord).from_statement(text(statement)).all()
-        return int(total), [self._record(row) for row in rows]
-
-    def _delete_records(self, record_ids) -> int:
-        try:
-            deleted_count = self.session.query(FileRecord).filter(
-                FileRecord.id.in_(list(record_ids))
-            ).delete(synchronize_session=False)
-            self.session.commit()
-        except Exception:
-            self.session.rollback()
-            raise
-        return deleted_count
-
-def _unique_ids(doc_ids: Iterable[int]) -> list[int]:
-    return list(dict.fromkeys(doc_ids))
+        documents = select(FileRecord)
+        if filepath_prefix is not None:
+            documents = documents.where(FileRecord.filepath.startswith(filepath_prefix, autoescape=True))
+        total = self.session.scalar(select(func.count()).select_from(documents.subquery()))
+        page = documents.order_by(FileRecord.id).offset(offset)
+        if limit != -1:
+            page = page.limit(limit)
+        return total, [self._file_entry(row) for row in self.session.scalars(page)]

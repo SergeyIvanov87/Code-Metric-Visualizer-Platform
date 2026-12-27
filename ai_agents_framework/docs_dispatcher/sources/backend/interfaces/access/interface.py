@@ -1,24 +1,18 @@
 """Database-neutral record access contract."""
 
-from id_ranges import IdSelection
-
 from abc import ABC, abstractmethod
 from contextlib import AbstractContextManager
-from pathlib import Path
-from typing import ClassVar, Iterable, Mapping, TYPE_CHECKING
+from typing import Iterable, Mapping, TYPE_CHECKING
 
-from interfaces.schema import RecordSchema
+from interfaces.schema.index import ChunkEntry, FileEntry, IndexEntry, IndexId
 
 
 if TYPE_CHECKING:
     from interfaces import RuntimeConfig
-    from interfaces.store import StorageRecordEntryInterface
 
 
 class AccessRecordEntryInterface(ABC):
     """Semantic record operations; no SQL, ORM, engine, or cursor in the API."""
-
-    record_schema: ClassVar[type[RecordSchema]] = RecordSchema
 
     @classmethod
     @abstractmethod
@@ -27,39 +21,38 @@ class AccessRecordEntryInterface(ABC):
 
     @abstractmethod
     def create_unique_ids(self, count: int = 1) -> Iterable[int]:
-        """Reserve database-generated record IDs using placeholder records."""
+        """Reserve numeric storage IDs without inserting placeholder rows."""
 
     @abstractmethod
-    def create_records_by_ids(
-        self,
-        records_by_id: Mapping[int, RecordSchema],
-    ) -> int:
-        """Create records with explicit IDs and return the created count."""
+    def create_records_by_ids(self, records_by_id: Mapping[IndexId, IndexEntry]) -> int:
+        """Insert complete file or chunk entries under their native IDs."""
 
     @abstractmethod
-    def update_record_by_id(self, unique_id: int, record: RecordSchema) -> int:
-        """Update one allocated record; return 1 when found, otherwise 0."""
+    def update_record_by_id(self, unique_id: IndexId, record: IndexEntry) -> int:
+        """Update a matching file or chunk entry, or return zero when absent."""
 
     @abstractmethod
-    def update_records_by_ids(self, records_by_id: Mapping[int, RecordSchema]) -> int:
-        """Update found records in one transaction and return the matched count."""
+    def update_records_by_ids(self, records_by_id: Mapping[IndexId, IndexEntry]) -> int:
+        """Update entries by their current IDs, including chunks whose hash changed."""
 
     @abstractmethod
-    def get_records(self, record_ids: IdSelection) -> list[RecordSchema]:
-        """Read records needed to resolve document and chunk content."""
+    def get_records(self, record_ids: Iterable[IndexId]) -> list[IndexEntry]:
+        """Read files by numeric ID and chunks by deterministic string ID."""
 
     @abstractmethod
-    def get_all_records(self) -> list[RecordSchema]:
-        """Read every document and chunk record."""
+    def get_all_records(self, *, filepath_prefix: str | None = None) -> list[IndexEntry]:
+        """Read files and their chunks, optionally scoped to a storage path prefix."""
 
     @abstractmethod
-    def delete_records(self, record_ids: IdSelection, cascade_delete: bool = True) -> tuple[int, list[int]]:
-        """ Delete documents and their chunks. Returns [number ids to delete, list of non deleted ids]
-            cascade_delete if enabled, reap the orphant nodes as well if a parent node was deleted
-        """
+    def get_document_chunks(self, document_ids: Iterable[int]) -> list[ChunkEntry]:
+        """Read the current-generation chunks for the given documents."""
 
     @abstractmethod
-    def document_page(self, offset: int, limit: int) -> tuple[int, list[RecordSchema]]:
-        """ Returns slice of the entire documents list starting from `ofset`
-            and including no more than `limit`
-        """
+    def delete_records(self, record_ids: Iterable[IndexId]) -> tuple[int, list[IndexId]]:
+        """Delete selected records and child chunks. Return the count and missing IDs."""
+
+    @abstractmethod
+    def document_page(
+        self, offset: int, limit: int, *, filepath_prefix: str | None = None
+    ) -> tuple[int, list[FileEntry]]:
+        """Return the matching file count and a page ordered by ID."""
