@@ -53,9 +53,7 @@ two interface implementations. `postgresql_persistent` implements the compositio
 PostgreSQL access embeds the former CRUD functions as instance methods. There is no
 separate `crud.py` forwarding layer. SQL execution, engine creation, schema
 migration, and credentials remain private to the implementation; the generic
-access contract exposes semantic operations and plain records. Implementation
-utilities used by existing tests, such as rebuilding SQL metadata from a
-directory, remain with PostgreSQL access.
+access contract exposes semantic operations and plain records.
 
 Cross-store operations receive the other interface explicitly. PostgreSQL access
 never imports a concrete store. URI insertion defaults to `preserveOriginal=1`;
@@ -172,22 +170,11 @@ sequence beyond those IDs. It does not import rows from the old database.
 
 ## Existing tests
 
-The test stacks start disposable PostgreSQL instances. Each database unit case
-uses a separate schema shared with its dispatcher subprocesses.
-
-Backend cases live under `tests/unit/cases`, registered through
-`tests/unit/Dockerfile` and `init.sh`. URI regression cases also cover metadata/SQL failures and exact byte preservation. Run from the
-repository root:
-
-```sh
-docker compose -f ai_agents_framework/docs_dispatcher/compose-unit.test.yaml up --build --abort-on-container-exit --exit-code-from docs-dispatcher-unit-tester
-```
-
-For public filesystem API behavior, run the existing functional tester:
-
-```sh
-docker compose -f ai_agents_framework/docs_dispatcher/compose-functional.prod.yaml up --build --abort-on-container-exit --exit-code-from docs-dispatcher-functional-tester
-```
+Dispatcher-specific cases live in `tests/functional/`. The functional tester
+exercises the running service with disposable PostgreSQL and document storage.
+Use the normal configuration for the API contract and the recovery overlay for
+legacy startup and partial write/delete failures. See the
+[functional test commands](../../../README.md#functional-tests).
 
 ## ID selections
 

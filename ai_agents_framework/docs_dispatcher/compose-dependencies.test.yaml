@@ -13,6 +13,6 @@ networks:
 
 secrets:
   backend_mysql_db_login:
-    file: tests/backend_mysql_default_user.txt
+    file: tests/functional/db_user.txt
   backend_mysql_db_password:
-    file: tests/backend_mysql_default_pwd.txt
+    file: tests/functional/db_password.txt

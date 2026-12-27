@@ -77,7 +77,7 @@ tester before execution.
 | REST | `rest_api/compose-functional.test.yaml` | `rest-api-functional-service-tester` |
 | Broker | `service_broker/compose-functional.test.yaml` | `service-broker-functional-tester` |
 | Agent RAG deletion and API wrappers | `ai_agents_framework/ai_agent/compose-functional.test.yaml` | `ai_agent-functional-tester` |
-| Dispatcher interfaces | `ai_agents_framework/docs_dispatcher/compose-unit.test.yaml` | `docs-dispatcher-unit-tester` |
+| Dispatcher upgrade and recovery | Dispatcher functional Compose file plus [recovery overlay](../ai_agents_framework/docs_dispatcher/tests/functional/recovery/compose.yaml) | `docs-dispatcher-functional-tester` |
 | Dispatcher | `ai_agents_framework/docs_dispatcher/compose-functional.prod.yaml` | `docs-dispatcher-functional-tester` |
 | Vector store | `ai_agents_framework/RAG/compose-functional.test.yaml` | `rag-functional-tester` |
 | All isolated services | `compose-functional.test.yaml` | `test_aggregator` |

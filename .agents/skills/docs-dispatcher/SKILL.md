@@ -50,15 +50,11 @@ Compose credential paths, documentation, CI registration, and other skills
 consistent with moves. Preserve external secret names.
 Do not add a nonpersistent backend unless requested.
 
-The existing backend cases belong to `tests/unit/cases` and are registered by
-`tests/unit/Dockerfile` and `init.sh`. Preserve their scenarios and expected
-results; adapt calls to the new interfaces, and add no test cases for this task.
-Never invoke a test runner directly. Run the owning container:
-
-```sh
-docker compose -f ai_agents_framework/docs_dispatcher/compose-unit.test.yaml up --build --abort-on-container-exit --exit-code-from docs-dispatcher-unit-tester
-```
-
-Run the existing dispatcher functional stack for public API changes, following
-[container test diagnostics](../container-test-diagnostics/SKILL.md). Both suites run against PostgreSQL. Distinguish isolated
-schema checks from public API checks in reports.
+Keep all dispatcher-specific tests and fixtures under `tests/functional/`. Exercise
+the running dispatcher through its filesystem API. Use the shared document
+volume to stage inputs and verify storage behavior. The functional tester's
+Dockerfile copies the cases, and its `init.sh` selects either the normal tests
+or the recovery cases. Use a fresh disposable project for upgrade and failure
+fixtures. See the [dispatcher test guide](../../../ai_agents_framework/docs_dispatcher/README.md#functional-tests)
+for both commands and [container test diagnostics](../container-test-diagnostics/SKILL.md)
+for execution and status collection.

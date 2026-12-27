@@ -1,5 +1,5 @@
 services:
-  postgres-client:
+  dispatcher-base:
     extends:
       file: ../../common/proxy_setup_image_helpers/compose-proxy-args.yaml
       service: proxy-base
@@ -12,10 +12,6 @@ services:
         target: backend_postgresql_db_login
       - source: backend_mysql_db_password
         target: backend_postgresql_db_password
-
-  dispatcher-base:
-    extends:
-      service: postgres-client
     environment:
       DISPATCHER_BACKEND: ${DISPATCHER_BACKEND:-postgresql_persistent}
     healthcheck:

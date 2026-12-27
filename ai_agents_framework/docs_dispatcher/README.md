@@ -103,7 +103,33 @@ docker compose -p dispatcher-check -f "$file" ps --all
 docker compose -p dispatcher-check -f "$file" down --volumes
 ```
 
-Use `down --volumes` only for disposable test projects. The dispatcher has
-separate [unit](compose-unit.test.yaml) and [functional](compose-functional.prod.yaml)
-suites. See the [test guide](sources/backend/dispatcher/README.md#existing-tests)
-for the scenarios they cover.
+Use `down --volumes` only for disposable test projects.
+
+## Functional tests
+
+Both runs use `docs-dispatcher-functional-tester`. The normal suite calls the
+eight filesystem endpoints and checks shared document storage, byte ranges,
+batch responses, deletion and synchronization. The
+[recovery overlay](tests/functional/recovery/compose.yaml) seeds a legacy
+PostgreSQL table and matching document before startup. Its tests verify
+upgrades, source ownership, cleanup after partial writes, and deletion retries
+through the same API. A bounded temporary document volume and a one-shot
+database fault make these failures reproducible.
+
+From the repository root, run each configuration with its own disposable project.
+For each run, capture logs and tester status before removing its volumes.
+
+```sh
+dir=ai_agents_framework/docs_dispatcher
+docker compose -p dispatcher-api-test -f "$dir/compose-functional.prod.yaml" config --quiet
+docker compose -p dispatcher-api-test -f "$dir/compose-functional.prod.yaml" up --build --abort-on-container-exit --exit-code-from docs-dispatcher-functional-tester
+docker compose -p dispatcher-api-test -f "$dir/compose-functional.prod.yaml" down --volumes
+
+dispatcher_recovery() {
+    docker compose -p dispatcher-recovery-test -f "$dir/compose-functional.prod.yaml" \
+        -f "$dir/tests/functional/recovery/compose.yaml" "$@"
+}
+dispatcher_recovery config --quiet
+dispatcher_recovery up --build --abort-on-container-exit --exit-code-from docs-dispatcher-functional-tester
+dispatcher_recovery down --volumes
+```

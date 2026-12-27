@@ -18,6 +18,7 @@ ENV GROUPNAME=pmccabe
 COPY ai_agents_framework/docs_dispatcher/API /API
 
 COPY ai_agents_framework/docs_dispatcher/tests/functional/*.py /tests/
+COPY ai_agents_framework/docs_dispatcher/tests/functional/recovery/test_*.py /tests/recovery/
 COPY ai_agents_framework/docs_dispatcher/tests/functional/*.sh /tests/
 COPY ai_agents_framework/ai_agent/sources/fs_api_wrappers.py ai_agents_framework/ai_agent/sources/doc_type_association.py /tests/
 
@@ -44,7 +45,7 @@ mkdir -p -m 777 /mnt
 chown -R ${USER}:${GROUPNAME} /mnt
 mkdir -p -m 777 /api
 chown -R ${USER}:${GROUPNAME} /api
-RUN chown -R ${USER}:${GROUPNAME} /package
+chown -R ${USER}:${GROUPNAME} /package
 chown -R ${USER}:${GROUPNAME} /tests
 EOF
 VOLUME ["/api", "/mnt"]
