@@ -37,7 +37,7 @@ class PostgresqlAccessRecordEntry(AccessRecordEntryInterface):
             engine.dispose()
 
     @contextmanager
-    def _write(self):
+    def transaction(self):
         try:
             yield
             self.session.commit()
@@ -62,14 +62,14 @@ class PostgresqlAccessRecordEntry(AccessRecordEntryInterface):
             },
             where=FileRecord.file_hash != incoming.excluded.file_hash,
         ).returning(FileRecord.id, FileRecord.generation_id)
-        with self._write():
+        with self.transaction():
+            self.session.execute(text("SELECT pg_advisory_xact_lock_shared(hashtext('doc_storage_record_ids'))"))
             row = self.session.execute(statement).one_or_none()
             return (row.id, row.generation_id) if row is not None else None
 
     def _lock_generation(self, parent_id: int, generation_id: UUID) -> bool:
         # Compatible with other chunk writers. A file generation change must
         # wait until the chunk write or cleanup commits.
-        self.session.execute(text("LOCK TABLE files IN ROW EXCLUSIVE MODE"))
         statement = (
             select(FileRecord.id)
             .where(FileRecord.id == parent_id, FileRecord.generation_id == generation_id)
@@ -78,17 +78,17 @@ class PostgresqlAccessRecordEntry(AccessRecordEntryInterface):
         return self.session.scalar(statement) is not None
 
     def upsert_chunk(
-        self, parent_id: int, generation_id: UUID, chunk_index: int,
+        self, parent_id: int, generation_id: UUID,
         chunk_hash: bytes, roi: dict, metadata: dict | None = None,
     ) -> str | None:
         """Store an ROI for the current generation. A superseded worker returns None."""
-        chunk_id = chunk_identifier(parent_id, chunk_index, chunk_hash)
+        chunk_id = chunk_identifier(parent_id, roi, chunk_hash)
         incoming = insert(ChunkRecord).values(
             chunk_id=chunk_id, parent_id=parent_id, generation_id=generation_id,
-            chunk_index=chunk_index, chunk_hash=chunk_hash, roi=roi,
+            chunk_hash=chunk_hash, roi=roi,
             metadata_json=metadata if metadata is not None else {},
         )
-        with self._write():
+        with self.transaction():
             if not self._lock_generation(parent_id, generation_id):
                 return None
             self.session.execute(incoming.on_conflict_do_update(
@@ -108,7 +108,7 @@ class PostgresqlAccessRecordEntry(AccessRecordEntryInterface):
             return {}
         statement = (
             select(
-                ChunkRecord.chunk_id, ChunkRecord.parent_id, ChunkRecord.chunk_index,
+                ChunkRecord.chunk_id, ChunkRecord.parent_id,
                 ChunkRecord.generation_id, ChunkRecord.chunk_hash, ChunkRecord.roi,
                 ChunkRecord.metadata_json.label("metadata"), FileRecord.filepath, FileRecord.file_hash,
             )
@@ -121,7 +121,7 @@ class PostgresqlAccessRecordEntry(AccessRecordEntryInterface):
 
     def delete_stale_chunks(self, parent_id: int, generation_id: UUID) -> list[str]:
         """Remove older chunks only if the caller still owns the file generation."""
-        with self._write():
+        with self.transaction():
             if not self._lock_generation(parent_id, generation_id):
                 return []
             statement = (
@@ -131,38 +131,26 @@ class PostgresqlAccessRecordEntry(AccessRecordEntryInterface):
             )
             return list(self.session.scalars(statement))
 
-    @contextmanager
-    def persistent_write(self, *, reconcile: bool = False):
-        """Keep ID allocation and persistent writes ordered with disk reconciliation."""
-        with self._write():
-            if reconcile:
-                self.session.execute(text("LOCK TABLE files IN SHARE ROW EXCLUSIVE MODE"))
-                self.session.execute(text("LOCK TABLE chunks IN SHARE ROW EXCLUSIVE MODE"))
-            else:
-                self.session.execute(text("LOCK TABLE files IN ROW EXCLUSIVE MODE"))
-            yield
-
     def create_unique_ids(self, count: int = 1) -> tuple[int, ...]:
         if count < 0:
             raise ValueError("ID count must be nonnegative")
-        return tuple(self.session.scalar(select(record_ids.next_value())) for _ in range(count))
+        with self.transaction():
+            self.session.execute(text("SELECT pg_advisory_xact_lock_shared(hashtext('doc_storage_record_ids'))"))
+            return tuple(self.session.scalar(select(record_ids.next_value())) for _ in range(count))
 
     def advance_record_ids(self, highest_id: int) -> None:
         # The reconciliation transaction excludes allocators and never rewinds the sequence.
+        self.session.execute(text("SELECT pg_advisory_xact_lock(hashtext('doc_storage_record_ids'))"))
         self.session.execute(text("""
             SELECT setval('doc_storage_record_id_seq', :highest_id)
             WHERE :highest_id > COALESCE(pg_sequence_last_value('doc_storage_record_id_seq'), 0)
         """), {"highest_id": highest_id})
 
-    def lock_documents(self, ids: Iterable[int]) -> None:
-        ids, _ = self._split_ids(ids)
-        statement = (
-            select(FileRecord.id)
-            .where(FileRecord.id.in_(ids))
-            .order_by(FileRecord.id)
-            .with_for_update(key_share=True)
-        )
-        self.session.execute(statement).all()
+    def ensure_file(self, file: FileEntry) -> None:
+        """Restore a persistent parent from its stored metadata if the index lacks it."""
+        self.session.execute(insert(FileRecord).values(**vars(file)).on_conflict_do_nothing(
+            index_elements=[FileRecord.id],
+        ))
 
     @staticmethod
     def _values(entry: IndexEntry) -> dict:
@@ -216,7 +204,7 @@ class PostgresqlAccessRecordEntry(AccessRecordEntryInterface):
     @staticmethod
     def _chunk_entry(row: ChunkRecord) -> ChunkEntry:
         return ChunkEntry(
-            row.chunk_id, row.parent_id, row.chunk_index, row.generation_id,
+            row.chunk_id, row.parent_id, row.generation_id,
             row.chunk_hash, row.roi, row.metadata_json,
         )
 

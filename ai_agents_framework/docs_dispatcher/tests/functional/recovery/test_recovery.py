@@ -8,11 +8,10 @@ import pytest
 import dispatcher_api as api
 
 
-def leave_one_block_on_test_volume(file):
-    # A short payload fits, then writing its record fields runs out of space.
+def leave_free_blocks(file, blocks):
     fs = os.fstatvfs(file.fileno())
     assert fs.f_blocks * fs.f_frsize == 8 * 1024**2
-    os.posix_fallocate(file.fileno(), 0, (fs.f_bavail - 1) * fs.f_frsize)
+    os.posix_fallocate(file.fileno(), 0, (fs.f_bavail - blocks) * fs.f_frsize)
 
 
 @pytest.mark.parametrize("stage", ["database", "storage"])
@@ -26,7 +25,8 @@ def test_failed_uri_write_respects_source_ownership(stage, preserve, created_rec
         args = {"-URI": str(source), "-preserveOriginal": preserve}
         if stage == "storage":
             with tempfile.TemporaryFile(dir=api.STORAGE_ROOT) as filler:
-                leave_one_block_on_test_volume(filler)
+                # The copy needs a block for its payload. A same-volume move only needs space for metadata.
+                leave_free_blocks(filler, int(bool(preserve)))
                 expected_error = "No space left"
                 response = api.execute_json_api("put_doc", args)
         else:
@@ -56,7 +56,7 @@ def test_failed_uri_write_respects_source_ownership(stage, preserve, created_rec
 def test_failed_inline_write_cleans_partial_record(created_record_ids):
     before = api.storage_record_ids()
     with tempfile.TemporaryFile(dir=api.STORAGE_ROOT) as filler:
-        leave_one_block_on_test_volume(filler)
+        leave_free_blocks(filler, 1)
         result = api.execute_json_api("put_doc_data", {"-doc_type": "txt", "doc_data": "x"})
     assert result["error_code"] != 0
     assert "No space left" in result["error_msg"]
@@ -106,7 +106,7 @@ def test_storage_delete_failure_reports_the_surviving_record(block_chunk, create
     doc = max(api.storage_record_ids(), default=0) + 1
     chunk = doc + 1
     api.create_storage_document(doc, "parent.txt", "parent")
-    api.create_storage_chunk(chunk, doc, "parent.txt", "parent", "par")
+    api.create_storage_chunk(chunk, doc, "parent", "par")
     created_record_ids.extend([doc, chunk])
     assert api.sync()["created"] == 2
     blocked = chunk if block_chunk else doc
@@ -119,6 +119,7 @@ def test_storage_delete_failure_reports_the_surviving_record(block_chunk, create
         assert directory.exists()
     finally:
         directory.chmod(0o777)
-    assert doc in {row["id"] for row in api.execute_json_api("get_docs")["docs"]}
-    assert api.delete_docs([doc, chunk])["deleted from DB"] == 2
+    listed = {row["id"] for row in api.execute_json_api("get_docs")["docs"]}
+    assert (doc in listed) == (not block_chunk)
+    assert api.delete_docs(doc)["deleted from DB"] == 2
     api.assert_storage_absent(doc, chunk)

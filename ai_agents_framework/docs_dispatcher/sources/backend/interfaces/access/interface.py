@@ -37,7 +37,7 @@ class AccessRecordEntryInterface(ABC):
 
     @abstractmethod
     def get_records(self, record_ids: Iterable[IndexId]) -> list[IndexEntry]:
-        """Read files by numeric ID and chunks by deterministic string ID."""
+        """Read files by numeric ID and chunks by their string ID."""
 
     @abstractmethod
     def get_all_records(self, *, filepath_prefix: str | None = None) -> list[IndexEntry]:

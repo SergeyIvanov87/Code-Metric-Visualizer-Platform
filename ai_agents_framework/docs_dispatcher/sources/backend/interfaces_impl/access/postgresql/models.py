@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    BigInteger, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer,
+    BigInteger, CheckConstraint, Column, DateTime, ForeignKey, Index,
     LargeBinary, Sequence, Text, Uuid, func, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -28,13 +28,11 @@ class ChunkRecord(Base):
     __tablename__ = "chunks"
     __table_args__ = (
         CheckConstraint("octet_length(chunk_hash) = 32", name="chunks_hash_length"),
-        CheckConstraint("chunk_index >= 0", name="chunks_nonnegative_index"),
         Index("idx_chunks_parent_gen", "parent_id", "generation_id"),
     )
 
     chunk_id = Column(Text(collation="C"), primary_key=True)
     parent_id = Column(BigInteger, ForeignKey("files.id", ondelete="CASCADE"), nullable=False)
-    chunk_index = Column(Integer, nullable=False)
     generation_id = Column(Uuid, nullable=False)
     chunk_hash = Column(LargeBinary, nullable=False)
     roi = Column(JSONB, nullable=False)
