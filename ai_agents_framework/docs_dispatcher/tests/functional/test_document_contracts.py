@@ -47,7 +47,6 @@ def test_uri_keeps_bytes_and_logical_name_and_chunk_byte_bounds(created_record_i
         chunk = api.attach_chunk(doc, "selected", meta.name)
     created_record_ids.append(chunk)
     api.assert_chunk_storage(chunk, doc, content, "selected", "chunk comment")
-    assert api.read_storage_record(chunk)["filepath"] == api.read_storage_record(doc)["filepath"]
     assert api.execute_text_api("read_id", {"id": chunk}) == "selected"
 
     before = api.storage_record_ids()

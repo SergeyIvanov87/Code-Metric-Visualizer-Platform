@@ -119,7 +119,6 @@ def test_storage_delete_failure_reports_the_surviving_record(block_chunk, create
         assert directory.exists()
     finally:
         directory.chmod(0o777)
-    listed = {row["id"] for row in api.execute_json_api("get_docs")["docs"]}
-    assert (doc in listed) == (not block_chunk)
+    assert doc in {row["id"] for row in api.execute_json_api("get_docs")["docs"]}
     assert api.delete_docs(doc)["deleted from DB"] == 2
     api.assert_storage_absent(doc, chunk)

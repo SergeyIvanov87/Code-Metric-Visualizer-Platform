@@ -82,11 +82,20 @@ def storage_file(record_dir: Path) -> Path:
 
 
 def read_storage_record(record_id: int) -> dict:
-    return json.loads((record_dir(record_id) / "record.json").read_text(encoding="utf-8"))
+    directory = record_dir(record_id)
+    main = json.loads((directory / "record.json").read_text(encoding="utf-8"))
+    extension = json.loads((directory / "record_ext.json").read_text(encoding="utf-8"))
+    assert set(main) == {"filepath", "hash", "generation_id", "mime_type", "metadata"}
+    assert set(extension) == {"parent_id", "roi"}
+    return {**main, **extension}
 
 
 def write_storage_record(record_id: int, record: dict) -> None:
-    (record_dir(record_id) / "record.json").write_text(json.dumps(record), encoding="utf-8")
+    directory = record_dir(record_id)
+    main = record.copy()
+    extension = {field: main.pop(field) for field in ("parent_id", "roi")}
+    (directory / "record_ext.json").write_text(json.dumps(extension), encoding="utf-8")
+    (directory / "record.json").write_text(json.dumps(main), encoding="utf-8")
 
 
 def storage_record_ids() -> set[int]:
@@ -112,8 +121,8 @@ def assert_document_storage(
     assert record["filepath"] == str(payload_file)
     assert record["hash"] == sha256(document_data.encode()).hexdigest()
     UUID(record["generation_id"])
-    assert record["parent_id"] == 0 and record["roi"] == {}
-    assert {path.name for path in directory.iterdir()} == {"record.json", "payload.storage_bin"}
+    assert record["parent_id"] == record_id and record["roi"] == {}
+    assert {path.name for path in directory.iterdir()} == {"record.json", "record_ext.json", "payload.storage_bin"}
     if metadata is not None:
         assert record["metadata"].get("comment", "") == metadata
     if doc_type is not None:
@@ -128,12 +137,13 @@ def assert_chunk_storage(
     metadata: str,
 ) -> None:
     directory = record_dir(record_id)
-    assert {path.name for path in directory.iterdir()} == {"record.json"}
+    assert {path.name for path in directory.iterdir()} == {"record.json", "record_ext.json", "payload.storage_bin"}
+    assert storage_file(directory).read_bytes() == b""
     record = read_storage_record(record_id)
     parent = read_storage_record(parent_id)
     expected_offset = parent_data.encode().index(chunk_data.encode())
     assert record == {
-        "filepath": parent["filepath"], "hash": sha256(chunk_data.encode()).hexdigest(),
+        "filepath": str(directory / "payload.storage_bin"), "hash": sha256(chunk_data.encode()).hexdigest(),
         "generation_id": parent["generation_id"], "mime_type": parent["mime_type"],
         "parent_id": parent_id,
         "roi": {"type": "byte_range", "offset": expected_offset, "size": len(chunk_data.encode())},
@@ -224,16 +234,18 @@ def create_storage_document(record_id: int, file_uri: str, content: str) -> None
     payload.write_text(content, encoding="utf-8")
     write_storage_record(record_id, {
         "filepath": str(payload), "hash": sha256(content.encode()).hexdigest(),
-        "generation_id": str(uuid4()), "mime_type": "text/plain", "parent_id": 0, "roi": {},
+        "generation_id": str(uuid4()), "mime_type": "text/plain", "parent_id": record_id, "roi": {},
         "metadata": {"file_uri": file_uri, "doc_type": ""},
     })
 
 
 def create_storage_chunk(record_id: int, parent_id: int, parent_data: str, chunk_data: str) -> None:
-    record_dir(record_id).mkdir(mode=0o777, parents=True, exist_ok=False)
+    directory = record_dir(record_id)
+    directory.mkdir(mode=0o777, parents=True, exist_ok=False)
+    (directory / "payload.storage_bin").touch()
     parent = read_storage_record(parent_id)
     write_storage_record(record_id, {
-        "filepath": parent["filepath"], "hash": sha256(chunk_data.encode()).hexdigest(),
+        "filepath": str(directory / "payload.storage_bin"), "hash": sha256(chunk_data.encode()).hexdigest(),
         "generation_id": parent["generation_id"], "mime_type": parent["mime_type"],
         "parent_id": parent_id, "metadata": {},
         "roi": {"type": "byte_range", "offset": parent_data.encode().index(chunk_data.encode()),

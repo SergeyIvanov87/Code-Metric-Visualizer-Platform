@@ -34,8 +34,9 @@ with BackendDispatcher().get_backend() as backend:
 
 `get_backend()` validates the selected `Backend` implementation, loads runtime
 options, and delegates to its `create_instance()` factory. `PostgresqlPersistentBackend`
-opens the store context and opens an access context for each database operation.
-Each access context closes its session and disposes its engine. Top-level
+opens the two component contexts and exposes them through `access` and `store`.
+The backend coordinates those components through `AccessRecordEntryInterface`
+and `StorageRecordEntryInterface`. Top-level
 scripts retain argument parsing, JSON/text output, and exit status handling; they
 do not load configuration or know concrete implementations.
 
@@ -69,34 +70,35 @@ Normal deletion also removes stored documents without restoring source files. St
 and chunk byte ranges refer to the original payload bytes. Inline input continues
 to use `prepare_doc_data()` normalization.
 
-PostgreSQL reserves IDs through its sequence in a standalone transaction.
-After that transaction closes, the persistent store writes the payload and
-record metadata. The dispatcher then opens a new transaction to index the
-stored record. A failed insert triggers cleanup of the newly created
-directory, and the sequence retains the reserved ID. Document and chunk
-creation can run concurrently. Deletion removes storage records before
-deleting the corresponding index entries. Sync scans the store and reconciles
-the index. An interrupted operation can leave one side ahead of the other,
+The backend calls `AccessRecordEntryInterface.create_unique_ids()` to reserve
+an ID. The reservation completes before the store writes the payload and
+record metadata. The backend then passes the resulting `RecordSchema` to
+`AccessRecordEntryInterface.create_records_by_ids()`. A failed index write
+triggers cleanup of the newly created directory. Document and chunk creation
+can run concurrently. Deletion removes storage records before deleting their
+index entries. Sync compares stored and indexed records with
+`RecordSchema.get_difference()`. An interrupted operation can leave one side ahead of the other,
 so deletion can be retried and sync can rebuild the index from storage.
 
 ## Schemas
 
-Each numeric storage directory is named after its reserved ID. Its
-`record.json` contains `filepath`, `hash`, `generation_id`, `mime_type`,
-`parent_id`, `roi`, and `metadata`. The hash is encoded as hex and the generation
-UUID as a string. Logical URI, input type, and comments are part of `metadata`.
+Each storage directory is named after its reserved ID. The shared
+`RecordSchema` contains both parts of the stored metadata:
 
-A document has `parent_id = 0` and an empty ROI. Its bytes live in
-`payload.storage_bin`. A chunk has a parent document ID, that document's
-filepath and generation, and a byte-range ROI with `offset` and `size`.
-The store finds children by scanning the stored records for the matching
-`parent_id`. It reads chunk data from the parent payload.
+- `record.json` contains `filepath`, `hash`, `generation_id`, `mime_type`, and
+  `metadata`. The hash is encoded as hex and the generation UUID as a string.
+  Logical URI, input type, and comments are part of `metadata`.
+- `record_ext.json` contains `parent_id` and `roi`.
 
-The dispatcher copies stored fields into the `files` and `chunks` tables. For
-persistent records the database key is the directory basename, as a bigint
-for files and text for chunks. The database access layer also supports file
-syncs that lack a persistent directory. Those chunk IDs are derived from the
-parent ID, canonical ROI, and content hash.
+A document's `parent_id` equals its own directory ID. A chunk's `parent_id`
+points to a different directory and its byte-range ROI specifies the offset
+and size in the parent's payload. A record with `parent_id = 0` is an orphan
+and is omitted from indexing. The store finds children by scanning the
+directories for the matching `parent_id`.
+
+The access implementation maps `RecordSchema` to its own index rows.
+Persistent files and chunks use the reserved directory ID as their index
+key.
 
 ## Configuration
 
@@ -151,7 +153,7 @@ to create tables and sequences. The access layer also accepts `postgresql_db_uri
 ### Upgrading
 
 Use an empty, dedicated PostgreSQL database and a document volume using
-`record.json` metadata at `/mnt/file_storage`. On startup the dispatcher creates
+`record.json` and `record_ext.json` metadata at `/mnt/file_storage`. On startup the dispatcher creates
 `files` and `chunks`, rebuilds the index from the stored records, and advances the
 sequence beyond any restored IDs. Retain backups of any existing deployment's
 database and document volumes before switching.

@@ -4,7 +4,6 @@ from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
 from threading import Barrier, Event
-from uuid import uuid4
 
 import dispatcher_api as api
 from interfaces import RuntimeConfig
@@ -66,48 +65,24 @@ def test_persistent_payloads_use_distinct_paths_and_store_chunk_rois(created_rec
         assert cursor.fetchone() == (0,)
 
 
-def test_file_sync_reuses_chunks_and_rejects_stale_generations(database_config, postgres_connection):
-    path = f"/sync-fixtures/{uuid4()}.pdf"
-    region_hash = sha256(b"unchanged region").digest()
-    stale_hash = sha256(b"removed region").digest()
-    bbox = {"type": "bbox", "page": 1, "x1": 10, "y1": 20, "x2": 30, "y2": 40}
+def test_sync_leaves_orphan_records_in_storage(created_record_ids, database_config, postgres_connection):
     with PostgresqlAccessRecordEntry.create_instance(database_config) as access:
-        try:
-            file_hash = sha256(b"first version").digest()
-            parent, old_generation = access.begin_file_sync(path, file_hash, "application/pdf")
-            assert access.begin_file_sync(path, file_hash, "application/pdf") is None
-            kept = access.upsert_chunk(parent, old_generation, region_hash, bbox, {"source": "fixture"})
-            moved = {**bbox, "page": 2}
-            stale = access.upsert_chunk(
-                parent, old_generation, region_hash, moved
-            )
-            trailing = access.upsert_chunk(
-                parent, old_generation, stale_hash, {"type": "byte_range", "offset": 1, "size": 2}
-            )
-            assert kept != stale
-            assert access.get_chunks([kept])[kept]["generation_id"] == old_generation
+        (uid,) = access.create_unique_ids()
 
-            new_hash = sha256(b"second version").digest()
-            assert (changed_id := access.begin_file_sync(path, new_hash, "application/pdf")) is not None
-            new_parent, generation = changed_id
-            assert new_parent == parent and generation != old_generation
-            assert access.get_chunks([kept, stale]) == {}
-            assert set(access.get_chunks([kept, stale], include_stale=True)) == {kept, stale}
-            assert access.upsert_chunk(parent, old_generation, region_hash, bbox) is None
-            assert access.delete_stale_chunks(parent, old_generation) == []
+    created_record_ids.append(uid)
+    api.create_storage_document(uid, "orphan.txt", "orphan")
+    orphan = api.read_storage_record(uid)
+    orphan["parent_id"] = 0
+    api.write_storage_record(uid, orphan)
 
-            reordered = dict(reversed(list(bbox.items())))
-            assert access.upsert_chunk(parent, generation, region_hash, reordered, {"source": "updated"}) == kept
-            assert set(access.delete_stale_chunks(parent, generation)) == {stale, trailing}
-            hit = access.get_chunks([kept, stale], include_stale=True)
-            assert set(hit) == {kept}
-            assert hit[kept]["filepath"] == path and hit[kept]["file_hash"] == new_hash
-            assert hit[kept]["roi"] == bbox and hit[kept]["metadata"] == {"source": "updated"}
-            assert hit[kept]["generation_id"] == generation
-            assert access.delete_stale_chunks(parent, generation) == []
-        finally:
-            with postgres_connection.cursor() as cursor:
-                cursor.execute("DELETE FROM files WHERE filepath = %s", (path,))
+    result = api.sync()
+    assert result["error_code"] == 0 and result["created"] == 0
+    assert api.read_storage_record(uid)["parent_id"] == 0
+    with postgres_connection.cursor() as cursor:
+        cursor.execute("SELECT id FROM files WHERE id = %s", (uid,))
+        assert cursor.fetchone() is None
+        cursor.execute("SELECT chunk_id FROM chunks WHERE chunk_id = %s", (str(uid),))
+        assert cursor.fetchone() is None
 
 
 def test_parallel_writers_release_postgresql_before_storage(
@@ -120,7 +95,6 @@ def test_parallel_writers_release_postgresql_before_storage(
     release = Event()
     booked_ids = []
     write_file = PersistentStorageRecordEntry.init_record_from_data
-    write_chunk = PersistentStorageRecordEntry.attach_chunk
 
     def pause_after_storage(record_id):
         created_record_ids.append(record_id)
@@ -133,26 +107,28 @@ def test_parallel_writers_release_postgresql_before_storage(
         pause_after_storage(record_id)
         return record
 
-    def paused_chunk(store, parent_id, record_id, data, **options):
-        records = write_chunk(store, parent_id, record_id, data, **options)
-        pause_after_storage(record_id)
-        return records
-
     monkeypatch.setattr(PersistentStorageRecordEntry, "init_record_from_data", paused_file)
-    monkeypatch.setattr(PersistentStorageRecordEntry, "attach_chunk", paused_chunk)
 
-    with PostgresqlPersistentBackend.create_instance(config) as backend, ThreadPoolExecutor(max_workers=4) as executor:
+    def put_document(payload):
+        with PostgresqlPersistentBackend.create_instance(config) as backend:
+            return backend.put_doc_by_data("parallel.txt", payload)
+
+    def attach_chunk(payload):
+        with PostgresqlPersistentBackend.create_instance(config) as backend:
+            return backend.attach_doc_chunk(parent, payload)
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
         jobs = [
-            executor.submit(backend.put_doc_by_data, "parallel.txt", payload)
+            executor.submit(put_document, payload)
             for payload in (b"new_file_one", b"new_file_two")
         ] + [
-            executor.submit(backend.attach_doc_chunk, parent, payload)
+            executor.submit(attach_chunk, payload)
             for payload in (b"first", b"second")
         ]
         try:
             writers_ready.wait()
             assert len(set(booked_ids)) == 4
-            assert all((api.record_dir(uid) / "record.json").is_file() for uid in booked_ids)
+            assert all(api.read_storage_record(uid) for uid in booked_ids)
             with postgres_connection.cursor() as cursor:
                 cursor.execute("BEGIN")
                 try:
