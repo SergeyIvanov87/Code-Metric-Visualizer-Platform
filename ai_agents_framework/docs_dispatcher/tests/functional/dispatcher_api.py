@@ -146,7 +146,7 @@ def assert_chunk_storage(
         "filepath": str(directory / "payload.storage_bin"), "hash": sha256(chunk_data.encode()).hexdigest(),
         "generation_id": parent["generation_id"], "mime_type": parent["mime_type"],
         "parent_id": parent_id,
-        "roi": {"type": "byte_range", "offset": expected_offset, "size": len(chunk_data.encode())},
+        "roi": {"type": parent["mime_type"], "offset": expected_offset, "size": len(chunk_data.encode())},
         "metadata": {"comment": metadata} if metadata else {},
     }
 
@@ -248,6 +248,6 @@ def create_storage_chunk(record_id: int, parent_id: int, parent_data: str, chunk
         "filepath": str(directory / "payload.storage_bin"), "hash": sha256(chunk_data.encode()).hexdigest(),
         "generation_id": parent["generation_id"], "mime_type": parent["mime_type"],
         "parent_id": parent_id, "metadata": {},
-        "roi": {"type": "byte_range", "offset": parent_data.encode().index(chunk_data.encode()),
+        "roi": {"type": parent["mime_type"], "offset": parent_data.encode().index(chunk_data.encode()),
                 "size": len(chunk_data.encode())},
     })

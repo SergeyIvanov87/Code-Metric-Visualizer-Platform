@@ -6,17 +6,24 @@ from pathlib import Path
 from threading import Barrier, Event
 
 import dispatcher_api as api
+import pytest
 from interfaces import RuntimeConfig
 from interfaces_impl.access.postgresql import PostgresqlAccessRecordEntry
 from interfaces_impl.store.persistent import PersistentStorageRecordEntry
 from postgresql_persistent.backend import PostgresqlPersistentBackend
 
 
-def test_persistent_payloads_use_distinct_paths_and_store_chunk_rois(created_record_ids, postgres_connection):
+@pytest.mark.parametrize(
+    ("doc_type", "expected_mime_type"),
+    [("txt", "text/plain"), ("text/markdown", "text/markdown")],
+)
+def test_persistent_payloads_use_distinct_paths_and_store_chunk_rois(
+    created_record_ids, postgres_connection, doc_type, expected_mime_type,
+):
     filename = "shared-name.txt"
     data = "α_first_second"
-    doc = api.put_doc_as_doc_data(data, filename=filename)
-    duplicate = api.put_doc_as_doc_data(data, filename=filename)
+    doc = api.put_doc_as_doc_data(data, filename=filename, doc_type=doc_type)
+    duplicate = api.put_doc_as_doc_data(data, filename=filename, doc_type=doc_type)
     created_record_ids.extend([doc, duplicate])
     chunk = api.attach_chunk(doc, "first", "chunk_metadata")
     created_record_ids.append(chunk)
@@ -43,7 +50,7 @@ def test_persistent_payloads_use_distinct_paths_and_store_chunk_rois(created_rec
             assert file_id == expected_id
             assert Path(path) == api.record_dir(expected_id) / "payload.storage_bin"
             assert bytes(file_hash) == sha256(data.encode()).digest()
-            assert mime_type == "text/plain"
+            assert mime_type == expected_mime_type
             assert api.execute_json_api("get_doc_info", {"-doc_ids": file_id})[str(file_id)]["info"]["file_uri"] == filename
 
         cursor.execute("""
@@ -56,7 +63,7 @@ def test_persistent_payloads_use_distinct_paths_and_store_chunk_rois(created_rec
         assert str(generation) == api.read_storage_record(chunk)["generation_id"]
         assert generation == files[0][-1]
         assert bytes(chunk_hash) == expected_hash
-        assert roi == {"type": "byte_range", "offset": len("α_".encode()), "size": 5}
+        assert roi == {"type": expected_mime_type, "offset": len("α_".encode()), "size": 5}
         assert metadata == {"comment": "chunk_metadata"}
 
         assert api.execute_text_api("read_id", {"id": chunk}) == "first"

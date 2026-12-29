@@ -400,7 +400,7 @@ def test_sync_recreates_db_records_added_to_storage(created_record_ids):
     api.write_storage_record(doc_id, file_record)
     chunk_record = api.read_storage_record(chunk_id)
     chunk_record["mime_type"] = file_record["mime_type"]
-    chunk_record["roi"].update(offset=7, size=8)
+    chunk_record["roi"].update(type=file_record["mime_type"], offset=7, size=8)
     chunk_record["hash"] = sha256(b"document").hexdigest()
     api.write_storage_record(chunk_id, chunk_record)
     restored = lost + 1

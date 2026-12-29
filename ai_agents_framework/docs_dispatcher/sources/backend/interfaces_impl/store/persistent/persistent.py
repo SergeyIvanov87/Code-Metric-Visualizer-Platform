@@ -37,7 +37,10 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
         self.require_directory()
         fields, ext = record.to_json_fields()
         (self.directory / self.record_ext_file).write_text(json.dumps(ext), encoding="utf-8")
-        pending = self.directory / ".record.json.tmp"
+        self._publish_record_file(fields)
+
+    def _publish_record_file(self, fields: dict) -> None:
+        pending = self.directory / f".{self.record_file}.tmp"
         pending.write_text(json.dumps(fields, ensure_ascii=False), encoding="utf-8")
         pending.replace(self.directory / self.record_file)
 
@@ -107,7 +110,7 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
         if parent_id == unique_id:
             metadata.update(file_uri=str(file_uri), doc_type=doc_type)
         # A chunk inherits the generation and MIME type from its parent.
-        if parent_id and parent_id != unique_id:
+        if RecordSchema.is_chunk(unique_id, parent_id):
             parent = self._entry(parent_id).read_record_fields()
             generation_id = UUID(parent["generation_id"])
             mime_type = parent["mime_type"]
@@ -221,7 +224,7 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
                 continue
             record_id = int(directory.name)
             parent_id = ext["parent_id"]
-            if parent_id and parent_id in requested_id_set and record_id != parent_id:
+            if parent_id in requested_id_set and RecordSchema.is_chunk(record_id, parent_id):
                 chunk_ids_by_document[parent_id].append(record_id)
 
         for chunk_ids in chunk_ids_by_document.values():

@@ -88,9 +88,9 @@ Each storage directory is named after its reserved ID. The shared
 - `record_ext.json` contains `parent_id` and `roi`.
 
 A document's `parent_id` equals its own directory ID. A chunk's `parent_id`
-points to a different directory and its byte-range ROI specifies the offset
-and size in the parent's payload. `RegionOfInterest` reads and writes this
-byte range while the JSON representation remains in `record_ext.json`.
+points to a different directory. Its ROI stores the parent's MIME type and
+the offset and size in bytes within the parent's payload. `RegionOfInterest`
+uses that MIME type when reading and writing the ROI in `record_ext.json`.
 A record with `parent_id = 0` is an orphan
 and is omitted from indexing. The store finds children by scanning the
 directories for the matching `parent_id`.

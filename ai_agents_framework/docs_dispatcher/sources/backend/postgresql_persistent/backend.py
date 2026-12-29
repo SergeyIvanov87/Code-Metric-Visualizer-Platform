@@ -166,7 +166,7 @@ class PostgresqlPersistentBackend(Backend):
                 f"{stored_parent.id}, the chunk content cannot be found"
             )
         roi = RegionOfInterest()
-        roi.set_specific_roi(RegionOfInterest.BYTE_RANGE, offset=offset, size=len(data))
+        roi.set_specific_roi(stored_parent.mime_type, offset=offset, size=len(data))
 
         count_of_docs_to_insert = 1
         unique_id_candidates = self.access.create_unique_ids(count_of_docs_to_insert)
@@ -359,7 +359,7 @@ class PostgresqlPersistentBackend(Backend):
                         f"Record id={record_id} has inconsistent parent_id between DB and file storage",
                     )
                     continue
-                if record.parent_id != record_id and "roi" in differences:
+                if RecordSchema.is_chunk(record_id, record.parent_id) and "roi" in differences:
                     results[record_id] = self._read_error(
                         record_id,
                         f"Chunk id={record_id} has inconsistent ROI between DB and file storage",
@@ -420,7 +420,7 @@ class PostgresqlPersistentBackend(Backend):
                 context_data = document_data
             else:
                 try:
-                    offset, size = roi.get_specific_roi(RegionOfInterest.BYTE_RANGE)
+                    offset, size = roi.get_specific_roi(store_records_by_id[document_id].mime_type)
                 except ValueError as error:
                     results[record_id] = self._read_error(
                         record_id,
@@ -510,11 +510,9 @@ class PostgresqlPersistentBackend(Backend):
     def _get_chunk_ids(document_ids, records):
         chunk_ids_by_document = {uid: [] for uid in document_ids}
         for record in records:
-            if (
-                record.id is not None and record.parent_id != 0
-                and record.parent_id in chunk_ids_by_document and record.parent_id != record.id
-            ):
-                chunk_ids_by_document[record.parent_id].append(record.id)
+            record_id = record.id
+            if record.parent_id in chunk_ids_by_document and RecordSchema.is_chunk(record_id, record.parent_id):
+                chunk_ids_by_document[record.parent_id].append(record_id)
         for chunk_ids in chunk_ids_by_document.values():
             chunk_ids.sort()
         return chunk_ids_by_document

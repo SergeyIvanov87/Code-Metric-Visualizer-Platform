@@ -2,30 +2,23 @@
 
 from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 from uuid import UUID
 
 
 @dataclass
 class RegionOfInterest:
-    """The JSON representation of a region in a parent document."""
+    """A byte range tagged with the MIME type of its parent document."""
 
-    BYTE_RANGE: ClassVar[str] = "byte_range"
     _data: dict = field(default_factory=dict)
 
     def set_specific_roi(self, roi_type: str, *, offset: int, size: int) -> None:
-        if roi_type != self.BYTE_RANGE:
-            raise ValueError(f"Unsupported ROI type: {roi_type}")
         self._validate_byte_range(offset, size)
         self._data = {"type": roi_type, "offset": offset, "size": size}
 
     def get_specific_roi(self, roi_type: str) -> tuple[int, int]:
-        if (
-            roi_type != self.BYTE_RANGE
-            or not isinstance(self._data, dict)
-            or self._data.get("type") != roi_type
-        ):
-            raise ValueError(f"ROI does not contain a {roi_type}")
+        if not isinstance(self._data, dict) or self._data.get("type") != roi_type:
+            raise ValueError(f"ROI type does not match the parent MIME type {roi_type}")
         offset, size = self._data.get("offset"), self._data.get("size")
         self._validate_byte_range(offset, size)
         return offset, size
@@ -59,6 +52,10 @@ class RecordSchema:
     @staticmethod
     def is_valid_record_name(directory_name: str) -> bool:
         return directory_name.isascii() and directory_name.isdecimal()
+
+    @staticmethod
+    def is_chunk(record_id: int | None, parent_id: int) -> bool:
+        return record_id is not None and parent_id != 0 and parent_id != record_id
 
     @property
     def file_uri(self) -> str:
