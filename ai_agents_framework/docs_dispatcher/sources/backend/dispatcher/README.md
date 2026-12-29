@@ -1,9 +1,8 @@
 # Dispatcher backend composition
 
-The `postgresql_persistent` backend pairs PostgreSQL with persistent
-file storage. Its `PostgresqlPersistentBackend` implements
-the abstract `Backend` contract and coordinates operations across the selected
-access and store implementations, which own SQL and payload I/O respectively.
+Each `Backend` aggregates an `AccessRecordEntryInterface` and a
+`StorageRecordEntryInterface`. The access implementation owns index I/O, and
+the store implementation owns payload and metadata I/O.
 
 ## Layout
 
@@ -18,7 +17,7 @@ backend/
 │   ├── schema/record.py                # shared RecordSchema
 │   └── store/interface.py             # backend-neutral storage contract
 ├── interfaces_impl/
-│   ├── access/postgresql/              # PostgresqlAccessRecordEntry and SQL models
+│   ├── access/                         # concrete access implementations
 │   └── store/persistent/               # PersistentStorageRecordEntry
 └── postgresql_persistent/backend.py    # concrete PostgresqlPersistentBackend composition
 ```
@@ -33,8 +32,8 @@ with BackendDispatcher().get_backend() as backend:
 ```
 
 `get_backend()` validates the selected `Backend` implementation, loads runtime
-options, and delegates to its `create_instance()` factory. `PostgresqlPersistentBackend`
-opens the two component contexts and exposes them through `access` and `store`.
+options, and delegates to its `create_instance()` factory. The factory opens
+both component contexts and exposes them through `access` and `store`.
 The backend coordinates those components through `AccessRecordEntryInterface`
 and `StorageRecordEntryInterface`. Top-level
 scripts retain argument parsing, JSON/text output, and exit status handling; they
@@ -51,13 +50,11 @@ two interface implementations. `postgresql_persistent` implements the compositio
 | `AccessRecordEntryInterface` | Reserve IDs and read, create, update, and delete index entries |
 | `StorageRecordEntryInterface` | Create and retrieve documents and chunks, locate regions in parent payloads, and manage record directories |
 
-PostgreSQL access embeds the former CRUD functions as instance methods. There is no
-separate `crud.py` forwarding layer. SQL execution, engine creation, schema
-migration, and credentials remain private to the implementation; the generic
-access contract exposes semantic operations and plain records.
+`AccessRecordEntryInterface` exposes semantic operations and `RecordSchema`.
+Query execution, connections, schemas, and credentials belong to the concrete
+access implementation.
 
-Cross-store operations receive the other interface explicitly. PostgreSQL access
-never imports a concrete store. URI insertion defaults to `preserveOriginal=1`;
+The backend coordinates both interfaces. URI insertion defaults to `preserveOriginal=1`;
 any nonzero value copies the source with `shutil.copyfile()`. Setting it to `0` transfers the
 source into storage using `shutil.move()` (rename when the filesystems permit it).
 Bulk ingestion appends a reserved `logical_file_uri=<percent-encoded URI>` pair
@@ -92,7 +89,9 @@ Each storage directory is named after its reserved ID. The shared
 
 A document's `parent_id` equals its own directory ID. A chunk's `parent_id`
 points to a different directory and its byte-range ROI specifies the offset
-and size in the parent's payload. A record with `parent_id = 0` is an orphan
+and size in the parent's payload. `RegionOfInterest` reads and writes this
+byte range while the JSON representation remains in `record_ext.json`.
+A record with `parent_id = 0` is an orphan
 and is omitted from indexing. The store finds children by scanning the
 directories for the matching `parent_id`.
 

@@ -1,4 +1,4 @@
-"""Records in the document index, independent of the database implementation."""
+"""Internal mappings between the shared record and the index rows."""
 
 from dataclasses import dataclass, field
 from uuid import UUID
@@ -32,5 +32,5 @@ class ChunkEntry:
     def from_record(cls, storage_id: int, record: RecordSchema) -> "ChunkEntry":
         return cls(
             str(storage_id), record.parent_id, record.generation_id, record.hash,
-            record.roi, record.metadata,
+            record.roi.to_json_fields(), record.metadata,
         )

@@ -1,7 +1,6 @@
 from id_ranges import IdSelection, expand_ids
 
 from contextlib import contextmanager
-from dataclasses import asdict
 from hashlib import file_digest, sha256
 import json
 from mimetypes import guess_type
@@ -11,7 +10,7 @@ from typing import Iterable
 from uuid import UUID, uuid4
 
 from interfaces import RuntimeConfig
-from interfaces.schema import RecordSchema
+from interfaces.schema import RecordSchema, RegionOfInterest
 from interfaces.store import StorageRecordEntryInterface
 
 
@@ -34,11 +33,9 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
     def create(self) -> None:
         self.directory.mkdir(mode=0o777, parents=True, exist_ok=False)
 
-    def write_fields(self, **fields) -> None:
+    def write_fields(self, record: RecordSchema) -> None:
         self.require_directory()
-        ext = {"parent_id": fields.pop("parent_id"), "roi": fields.pop("roi")}
-        fields["hash"] = fields["hash"].hex()
-        fields["generation_id"] = str(fields["generation_id"])
+        fields, ext = record.to_json_fields()
         (self.directory / self.record_ext_file).write_text(json.dumps(ext), encoding="utf-8")
         pending = self.directory / ".record.json.tmp"
         pending.write_text(json.dumps(fields, ensure_ascii=False), encoding="utf-8")
@@ -67,7 +64,7 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
 
     def init_record_from_path(self, file_uri: str | Path, unique_id: int, *,
                               logical_file_uri: str | Path | None = None,
-                              parent_id: int = 0, roi: dict | None = None, metadata_text: str = "", doc_type: str = "", preserveOriginal: int = 1) -> RecordSchema:
+                              parent_id: int = 0, roi: RegionOfInterest | None = None, metadata_text: str = "", doc_type: str = "", preserveOriginal: int = 1) -> RecordSchema:
         if not self.exists():
             raise RuntimeError(f"Cannot add the main document: {file_uri}, the storage path doesn't exist: {self.directory}")
         entry = self._entry(unique_id)
@@ -78,7 +75,7 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
             with entry.document_path().open("rb") as payload:
                 file_hash = file_digest(payload, "sha256").digest()
             record = self._record(entry, unique_id, parent_id, roi, stored_file_uri, file_hash, metadata_text, doc_type)
-            entry.write_fields(**asdict(record))
+            entry.write_fields(record)
         except Exception as error:
             entry._cleanup_incomplete_entry(error)
             raise
@@ -88,7 +85,7 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
 
     def init_record_from_data(self, file_uri: str | Path | None, unique_id: int, data: bytes, *,
                               parent_id: int = 0,
-                              roi: dict | None = None, metadata_text: str = "", doc_type: str = "") -> RecordSchema:
+                              roi: RegionOfInterest | None = None, metadata_text: str = "", doc_type: str = "") -> RecordSchema:
         if not self.exists():
             raise RuntimeError(f"Cannot add the main document: {file_uri}, the storage path doesn't exist: {self.directory}")
         entry = self._entry(unique_id)
@@ -97,7 +94,7 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
             payload = data if parent_id == unique_id else b""
             entry.write_document(payload)
             record = self._record(entry, unique_id, parent_id, roi, file_uri, sha256(data).digest(), metadata_text, doc_type)
-            entry.write_fields(**asdict(record))
+            entry.write_fields(record)
         except Exception as error:
             entry._cleanup_incomplete_entry(error)
             raise
@@ -106,12 +103,15 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
 
     def _record(self, entry, unique_id, parent_id, roi, file_uri, file_hash, metadata_text, doc_type):
         metadata = {"comment": metadata_text} if metadata_text else {}
+        # A full document owns the URI and input type.
         if parent_id == unique_id:
             metadata.update(file_uri=str(file_uri), doc_type=doc_type)
+        # A chunk inherits the generation and MIME type from its parent.
         if parent_id and parent_id != unique_id:
-            parent = self._entry(parent_id).read_fields()
-            generation_id = parent["generation_id"]
+            parent = self._entry(parent_id).read_record_fields()
+            generation_id = UUID(parent["generation_id"])
             mime_type = parent["mime_type"]
+        # Full documents and orphans have no parent metadata to inherit.
         else:
             media = doc_type.rsplit(",", 1)[-1]
             mime_type = (
@@ -122,7 +122,8 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
             generation_id = uuid4()
         return RecordSchema(
             filepath=str(entry.document_path().absolute()), hash=file_hash, generation_id=generation_id,
-            mime_type=mime_type, parent_id=parent_id, roi=roi or {}, metadata=metadata,
+            mime_type=mime_type, parent_id=parent_id,
+            roi=roi if roi is not None else RegionOfInterest(), metadata=metadata,
         )
 
     def delete_records(self, record_ids: IdSelection, cascade_delete: bool = True) -> tuple[int, list[int]]:
@@ -179,13 +180,16 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
         records = []
         for unique_id in expand_ids(record_ids):
             entry = self._entry(unique_id)
+            # The main file is published last, once the entry can be read.
+            if not (entry.directory / self.record_file).is_file():
+                continue
             try:
-                fields = entry.read_fields()
+                record = entry.read_fields()
             except FileNotFoundError:
                 if (entry.directory / self.record_file).exists():
                     raise
                 continue
-            records.append(RecordSchema(**fields))
+            records.append(record)
         return records
 
     def get_all_records(self) -> dict[int, RecordSchema]:
@@ -193,7 +197,7 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
             return {}
         record_ids = (
             int(directory.name) for directory in self.directories(self.directory)
-            if directory.name.isascii() and directory.name.isdecimal()
+            if RecordSchema.is_valid_record_name(directory.name)
         )
         return {record.id: record for record in self.get_records(record_ids)}
 
@@ -205,12 +209,12 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
 
         requested_id_set = set(requested_ids)
         for directory in self.directory.iterdir():
-            if not directory.is_dir() or not directory.name.isascii() or not directory.name.isdecimal():
+            if not directory.is_dir() or not RecordSchema.is_valid_record_name(directory.name):
                 continue
             if not (directory / self.record_file).is_file():
                 continue
             try:
-                ext = json.loads((directory / self.record_ext_file).read_text(encoding="utf-8"))
+                ext = type(self)(directory).read_record_ext_fields()
             except FileNotFoundError:
                 if (directory / self.record_file).exists():
                     raise
@@ -240,13 +244,18 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
             # shutil.move uses rename where possible and handles cross-mount uploads.
             shutil.move(str(file_uri), str(self.document_path()))
 
-    def read_fields(self) -> dict:
-        fields = json.loads((self.directory / self.record_file).read_text(encoding="utf-8"))
-        fields.update(json.loads((self.directory / self.record_ext_file).read_text(encoding="utf-8")))
-        fields["filepath"] = str(self.document_path().absolute())
-        fields["hash"] = bytes.fromhex(fields["hash"])
-        fields["generation_id"] = UUID(fields["generation_id"])
-        return fields
+    def read_record_fields(self) -> dict:
+        return json.loads((self.directory / self.record_file).read_text(encoding="utf-8"))
+
+    def read_record_ext_fields(self) -> dict:
+        return json.loads((self.directory / self.record_ext_file).read_text(encoding="utf-8"))
+
+    def read_fields(self) -> RecordSchema:
+        return RecordSchema.create_from_json(
+            self.read_record_fields(),
+            self.read_record_ext_fields(),
+            filepath=str(self.document_path().absolute()),
+        )
 
 
     def read_record_data(self, record: RecordSchema) -> bytes:

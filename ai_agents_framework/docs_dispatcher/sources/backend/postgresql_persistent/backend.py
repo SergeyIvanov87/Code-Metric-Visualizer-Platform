@@ -11,6 +11,7 @@ from urllib.parse import unquote
 
 from interfaces import Backend, RuntimeConfig
 from interfaces.access import AccessRecordEntryInterface
+from interfaces.schema import RecordSchema, RegionOfInterest
 from interfaces.store import StorageRecordEntryInterface
 from interfaces_impl.access.postgresql import PostgresqlAccessRecordEntry
 from interfaces_impl.store.persistent import PersistentStorageRecordEntry
@@ -64,8 +65,9 @@ class PostgresqlPersistentBackend(Backend):
             return
 
         try:
-            self.store.delete_records([unique_id], cascade_delete=False)
-            if self.store.get_records([unique_id]):
+            _, non_deleted_ids = self.store.delete_records([unique_id], cascade_delete=False)
+            # A non-deleted ID can be missing or can still need cleanup.
+            if non_deleted_ids and self.store.get_records(non_deleted_ids):
                 raise RuntimeError(f"record id={unique_id} remains in file storage")
         except Exception as rollback_error:
             raise RuntimeError(
@@ -89,7 +91,6 @@ class PostgresqlPersistentBackend(Backend):
                 uid,
                 logical_file_uri=logical_file_uri,
                 parent_id=uid,
-                roi={},
                 metadata_text=metadata_text,
                 doc_type=doc_type,
                 preserveOriginal=preserveOriginal,
@@ -122,7 +123,6 @@ class PostgresqlPersistentBackend(Backend):
                 uid,
                 data,
                 parent_id=uid,
-                roi={},
                 metadata_text=metadata_text,
                 doc_type=doc_type,
             )
@@ -140,6 +140,12 @@ class PostgresqlPersistentBackend(Backend):
 
 
     def attach_doc_chunk(self, document_id: int, data: bytes, *, metadata_text: str = "") -> dict:
+        parent_records = self.access.get_records([document_id])
+        if len(parent_records) == 0:
+            raise ValueError(f"Parent document id={document_id} does not exist in DB")
+        if parent_records[0].parent_id != document_id:
+            raise ValueError(f"Record id={document_id} is not a full document")
+
         stored_records = self.store.get_records([document_id])
         if len(stored_records) == 0:
             raise ValueError(f"Parent document id={document_id} does not exist on a persistent storage")
@@ -159,7 +165,8 @@ class PostgresqlPersistentBackend(Backend):
                 f"chunk does not belong to the parent document by ID: "
                 f"{stored_parent.id}, the chunk content cannot be found"
             )
-        size = len(data)
+        roi = RegionOfInterest()
+        roi.set_specific_roi(RegionOfInterest.BYTE_RANGE, offset=offset, size=len(data))
 
         count_of_docs_to_insert = 1
         unique_id_candidates = self.access.create_unique_ids(count_of_docs_to_insert)
@@ -171,7 +178,7 @@ class PostgresqlPersistentBackend(Backend):
                 stored_parent.file_uri,
                 uid,
                 data,
-                roi={"type": "byte_range", "offset": offset, "size": size},
+                roi=roi,
                 parent_id=stored_parent.id,
                 metadata_text=metadata_text,
             )
@@ -205,8 +212,9 @@ class PostgresqlPersistentBackend(Backend):
         ]
         if failed_access_ids:
             raise RuntimeError(f"Could not delete database records: {failed_access_ids}")
-        missing = set(store_non_deleted_ids) & set(access_non_deleted_ids)
-        return access_deleted_count, store_deleted_count, [record_id for record_id in record_ids if record_id in missing]
+        missing_from_both = set(store_non_deleted_ids) & set(access_non_deleted_ids)
+        missing_ids = [record_id for record_id in record_ids if record_id in missing_from_both]
+        return access_deleted_count, store_deleted_count, missing_ids
 
     def get_document_info(self, doc_ids: IdSelection) -> dict[str, object]:
         unique_doc_ids = expand_ids(doc_ids)
@@ -298,8 +306,9 @@ class PostgresqlPersistentBackend(Backend):
 
         total_documents, document_rows = self.access.document_page(offset, limit)
         document_ids = [document.id for document in document_rows]
-        stored = self.store.get_all_records()
-        chunk_ids_by_document = self._get_chunk_ids(document_ids, stored.values())
+        indexed_records = self.access.get_all_records() if document_ids else []
+        chunk_ids_by_document = self._get_chunk_ids(document_ids, indexed_records)
+        stored = {record.id: record for record in self.store.get_records(document_ids)}
         documents = []
         for indexed in document_rows:
             document = stored.get(indexed.id, indexed)
@@ -320,12 +329,16 @@ class PostgresqlPersistentBackend(Backend):
 
     def read_ids(self, record_ids: IdSelection) -> dict[int, dict[str, object]]:
         requested_ids = expand_ids(record_ids)
+        access_records_by_id = {
+            int(record.id): record
+            for record in self.access.get_records(requested_ids)
+        }
         store_records_by_id = {
             int(record.id): record
             for record in self.store.get_records(requested_ids)
         }
 
-        resolved_records: dict[int, tuple[int, dict]] = {}
+        resolved_records: dict[int, tuple[int, RegionOfInterest]] = {}
         results: dict[int, dict[str, object]] = {}
 
         for record_id in requested_ids:
@@ -336,6 +349,22 @@ class PostgresqlPersistentBackend(Backend):
                     f"Record id={record_id} does not exist",
                 )
                 continue
+
+            indexed_record = access_records_by_id.get(record_id)
+            if indexed_record is not None:
+                differences = indexed_record.get_difference(record)
+                if "parent_id" in differences:
+                    results[record_id] = self._read_error(
+                        record_id,
+                        f"Record id={record_id} has inconsistent parent_id between DB and file storage",
+                    )
+                    continue
+                if record.parent_id != record_id and "roi" in differences:
+                    results[record_id] = self._read_error(
+                        record_id,
+                        f"Chunk id={record_id} has inconsistent ROI between DB and file storage",
+                    )
+                    continue
             resolved_records[record_id] = (record.parent_id, record.roi)
 
         document_ids = self._unique_ids(
@@ -390,14 +419,12 @@ class PostgresqlPersistentBackend(Backend):
             if record_type == "document":
                 context_data = document_data
             else:
-                offset, size = roi.get("offset"), roi.get("size")
-                if (
-                    roi.get("type") != "byte_range" or not isinstance(offset, int)
-                    or not isinstance(size, int) or offset < 0 or size < 0
-                ):
+                try:
+                    offset, size = roi.get_specific_roi(RegionOfInterest.BYTE_RANGE)
+                except ValueError as error:
                     results[record_id] = self._read_error(
                         record_id,
-                        f"Chunk id={record_id} has invalid offset={offset} or size={size}",
+                        f"Chunk id={record_id} has an invalid ROI: {error}",
                     )
                     continue
                 chunk_end = offset + size
@@ -434,7 +461,7 @@ class PostgresqlPersistentBackend(Backend):
         self.store.ensure_root()
         access_records = [
             record for record in self.access.get_all_records()
-            if record.id is not None and Path(record.filepath).parent.parent == self.store.directory.absolute()
+            if self._record_belongs_to_store(record)
         ]
         storage_records = self.store.get_all_records()
         documents = {
@@ -456,11 +483,7 @@ class PostgresqlPersistentBackend(Backend):
                 continue
 
             differences = access_record.get_difference(storage_record)
-            if storage_record.parent_id == record_id:
-                indexed_fields = {"filepath", "hash", "generation_id", "mime_type"}
-            else:
-                indexed_fields = {"parent_id", "roi", "hash", "generation_id", "metadata"}
-            if differences.keys() & indexed_fields:
+            if differences.keys() & storage_record.get_indexed_fields():
                 records_to_update[record_id] = storage_record
 
         deleted, _ = self.access.delete_records(
@@ -478,6 +501,10 @@ class PostgresqlPersistentBackend(Backend):
             "initial DB records": len(access_records),
             "storage size": len(storage_records),
         }
+
+    def _record_belongs_to_store(self, record: RecordSchema) -> bool:
+        record_directory = Path(record.filepath).parent
+        return record.id is not None and record_directory.parent == self.store.directory.absolute()
 
     @staticmethod
     def _get_chunk_ids(document_ids, records):

@@ -10,6 +10,7 @@ from id_ranges import IdSelection, expand_ids
 
 from interfaces import RecordSchema, RuntimeConfig
 from interfaces.access import AccessRecordEntryInterface
+from interfaces.schema import RegionOfInterest
 from .index import ChunkEntry, FileEntry
 from . import database
 from .models import ChunkRecord, FileRecord, record_ids
@@ -130,7 +131,7 @@ class PostgresqlAccessRecordEntry(AccessRecordEntryInterface):
     def _record(row: FileRecord) -> RecordSchema:
         return RecordSchema(
             filepath=row.filepath, hash=row.file_hash, generation_id=row.generation_id,
-            mime_type=row.mime_type, parent_id=row.id, roi={},
+            mime_type=row.mime_type, parent_id=row.id, roi=RegionOfInterest(),
         )
 
     @staticmethod
@@ -139,7 +140,8 @@ class PostgresqlAccessRecordEntry(AccessRecordEntryInterface):
         filepath = parent_path.parent.parent / row.chunk_id / parent_path.name
         return RecordSchema(
             filepath=str(filepath), hash=row.chunk_hash, generation_id=row.generation_id,
-            mime_type=parent.mime_type, parent_id=row.parent_id, roi=row.roi, metadata=row.metadata_json,
+            mime_type=parent.mime_type, parent_id=row.parent_id,
+            roi=RegionOfInterest(row.roi), metadata=row.metadata_json,
         )
 
     def get_records(self, record_ids: IdSelection) -> list[RecordSchema]:

@@ -115,6 +115,10 @@ def test_partial_reads_distinguish_missing_and_unreadable_ids(created_record_ids
     assert "exceeds parent document size" in batch["records"][str(bad)]["error_msg"]
 
     api.create_storage_chunk(indexed, doc, content, "second")
+    batch = api.execute_json_api("read_id", {"id": f"{doc},{indexed}"})
+    assert batch["error_code"] == -1 and batch["unprocessed"] == [indexed]
+    assert "inconsistent ROI" in batch["records"][str(indexed)]["error_msg"]
+    assert api.sync()["updated"] == 1
     assert api.execute_text_api("read_id", {"id": indexed}) == "second"
 
 
