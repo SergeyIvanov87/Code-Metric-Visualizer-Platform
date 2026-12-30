@@ -1,9 +1,8 @@
 # Dispatcher backend composition
 
-The `postgresql_persistent` backend pairs PostgreSQL with persistent
-file storage. Its `PostgresqlPersistentBackend` implements
-the abstract `Backend` contract and owns the lifecycle of the selected access and
-store implementations; it contains no database, filesystem, or command operations.
+Each `Backend` aggregates an `AccessRecordEntryInterface` and a
+`StorageRecordEntryInterface`. The access implementation owns index I/O, and
+the store implementation owns payload and metadata I/O.
 
 ## Layout
 
@@ -18,7 +17,7 @@ backend/
 │   ├── schema/record.py                # shared RecordSchema
 │   └── store/interface.py             # backend-neutral storage contract
 ├── interfaces_impl/
-│   ├── access/postgresql/              # PostgresqlAccessRecordEntry and SQL models
+│   ├── access/                         # concrete access implementations
 │   └── store/persistent/               # PersistentStorageRecordEntry
 └── postgresql_persistent/backend.py    # concrete PostgresqlPersistentBackend composition
 ```
@@ -29,13 +28,14 @@ backend/
 
 ```python
 with BackendDispatcher().get_backend() as backend:
-    result = backend.access.get_document_info(backend.store, document_ids)
+    result = backend.get_document_info(document_ids)
 ```
 
 `get_backend()` validates the selected `Backend` implementation, loads runtime
-options, and delegates to its `create_instance()` factory. `PostgresqlPersistentBackend`
-creates the store and access contexts and yields itself. The context closes the
-database session and disposes its engine on exit. Top-level
+options, and delegates to its `create_instance()` factory. The factory opens
+both component contexts and exposes them through `access` and `store`.
+The backend coordinates those components through `AccessRecordEntryInterface`
+and `StorageRecordEntryInterface`. Top-level
 scripts retain argument parsing, JSON/text output, and exit status handling; they
 do not load configuration or know concrete implementations.
 
@@ -47,16 +47,14 @@ two interface implementations. `postgresql_persistent` implements the compositio
 
 | Interface | Operations |
 | --- | --- |
-| `AccessRecordEntryInterface` | Create a configured instance, resolve records, create documents, attach chunks, list documents, report document information, delete records, synchronize metadata |
-| `StorageRecordEntryInterface` | Create a configured instance, manage directories and metadata, create documents/chunk placeholders, update chunk bounds, locate chunk data, retrieve documents/chunks |
+| `AccessRecordEntryInterface` | Reserve IDs and read, create, update, and delete index entries |
+| `StorageRecordEntryInterface` | Create and retrieve documents and chunks, locate regions in parent payloads, and manage record directories |
 
-PostgreSQL access embeds the former CRUD functions as instance methods. There is no
-separate `crud.py` forwarding layer. SQL execution, engine creation, schema
-migration, and credentials remain private to the implementation; the generic
-access contract exposes semantic operations and plain records.
+`AccessRecordEntryInterface` exposes semantic operations and `RecordSchema`.
+Query execution, connections, schemas, and credentials belong to the concrete
+access implementation.
 
-Cross-store operations receive the other interface explicitly. PostgreSQL access
-never imports a concrete store. URI insertion defaults to `preserveOriginal=1`;
+The backend coordinates both interfaces. URI insertion defaults to `preserveOriginal=1`;
 any nonzero value copies the source with `shutil.copyfile()`. Setting it to `0` transfers the
 source into storage using `shutil.move()` (rename when the filesystems permit it).
 Bulk ingestion appends a reserved `logical_file_uri=<percent-encoded URI>` pair
@@ -69,44 +67,53 @@ Normal deletion also removes stored documents without restoring source files. St
 and chunk byte ranges refer to the original payload bytes. Inline input continues
 to use `prepare_doc_data()` normalization.
 
-Persistent retrieval obtains access records
-through `AccessRecordEntryInterface`, validates consistency, and reads each
-parent payload once for multiple requested chunks. Document and chunk creation
-compensates for failures after ID allocation by removing partial file storage
-first and then the database placeholder. Cleanup failures are included in the
-operation error. This is still not a distributed
-transaction: a process interruption can leave partial state, and deletion is
-not atomic across database and filesystem.
-
-Payload naming, creation, reading, writing, sizing, and mutable directory or
-metadata operations belong to the persistent implementation. The store
-interface contains only backend-neutral operations and its directory iteration
-helper. Storage records are data-only; they do not select a backend or perform
-filesystem operations. Unused model operations and duplicate interface
-convenience methods have been removed. No nonpersistent implementation is added.
+The backend calls `AccessRecordEntryInterface.create_unique_ids()` to reserve
+an ID. The reservation completes before the store stages the record on the
+same volume. The store syncs the record files and publishes the completed
+directory with a rename. If a writer stops before the rename, its temporary
+directory stays outside the numeric record scan. The backend then passes the resulting `RecordSchema` to
+`AccessRecordEntryInterface.create_records_by_ids()`. A failed index write
+triggers cleanup of the newly created directory. Document and chunk creation
+can run concurrently. Deletion removes storage records before deleting their
+index entries. Sync compares stored and indexed records with
+`RecordSchema.get_difference()`. An interrupted operation can leave one side ahead of the other,
+so deletion can be retried and sync can rebuild the index from storage.
 
 ## Schemas
 
-Both interfaces declare the shared `RecordSchema` through `record_schema`.
+Each storage directory is named after its reserved ID. The shared
+`RecordSchema` contains both parts of the stored metadata:
 
-| Meaning | RecordSchema |
-| --- | --- |
-| ID | `id` |
-| Document path | `file_uri` |
-| Byte range | `offset`, `size` |
-| Parent | `parent_id` |
-| Metadata | `metadata` |
-| Type | `doc_type` |
+- `record.json` contains `filepath`, `hash`, `generation_id`, `mime_type`, and
+  `metadata`. The hash is encoded as hex and the generation UUID as a string.
+  Logical URI, input type, and comments are part of `metadata`.
+- `record_ext.json` contains `parent_id` and `roi`.
 
-Access allocates IDs. A full document's parent ID equals its own ID; chunks
-refer to a parent and byte range. The persistent layout uses numeric record
-directories containing `file_uri`, `parentId`, `offset`, `size`, `metadata`, and
-`doc_type` property files. Document bytes are stored under the fixed name
-`payload.storage_bin`; chunk records use an empty file with that same name.
-`file_uri` contains the unencoded logical path selected from metadata, or the
-physical source path when no logical override exists. This format intentionally
-does not read the former URI-encoded payload filenames, so pre-existing storage
-must be recreated.
+```text
+/mnt/file_storage/
+├── 41/                         # document, parent_id = 41
+│   ├── payload.storage_bin     # full document bytes
+│   ├── record.json
+│   └── record_ext.json
+└── 42/                         # chunk, parent_id = 41
+    ├── record.json
+    └── record_ext.json         # parent_id and ROI
+```
+
+Document and chunk directories are siblings. `RecordSchema.id` parses the
+decimal directory name as an integer for both. The access implementation
+stores a document ID as `files.id` and the decimal spelling of a chunk ID as
+`chunks.chunk_id`. `parent_id = 0` identifies an orphan and keeps it out of the
+index. Every document has a payload file, including a zero-byte document.
+The store skips directories with nonempty payloads when scanning for children
+and confirms the parent from `record_ext.json`. A chunk's `filepath` still
+uses the canonical payload path to identify its directory.
+
+For text and code, `RegionOfInterest` locates the chunk bytes in the parent and
+stores the parent's MIME type, byte offset, and size in `record_ext.json`. On
+read, it validates the MIME type and bounds before returning the bytes. The
+agent sends `txt` with the document, code, Markdown, data, web, or unknown group.
+When a `txt` input has no useful text MIME mapping, the store uses `text/plain`.
 
 ## Configuration
 
@@ -160,20 +167,18 @@ to create tables and sequences. The access layer also accepts `postgresql_db_uri
 
 ### Upgrading
 
-Stop writes and back up the database and document volume. Use an empty, dedicated
-PostgreSQL database and keep the original document volume at `/mnt/file_storage`.
-Remove any previous backend selector override. Compose selects the PostgreSQL
-specification and the dispatcher adds it to older settings volumes when absent.
-Verify the volume mount before starting. Sync deletes index rows whose files are
-missing. It restores document and chunk IDs from the files and advances the
-sequence beyond those IDs. It does not import rows from the old database.
+Use an empty, dedicated PostgreSQL database and a document volume using
+`record.json` and `record_ext.json` metadata at `/mnt/file_storage`. On startup the dispatcher creates
+`files` and `chunks`, rebuilds the index from the stored records, and advances the
+sequence beyond any restored IDs. Retain backups of any existing deployment's
+database and document volumes before switching.
 
 ## Existing tests
 
 Dispatcher-specific cases live in `tests/functional/`. The functional tester
 exercises the running service with disposable PostgreSQL and document storage.
-Use the normal configuration for the API contract and the recovery overlay for
-legacy startup and partial write/delete failures. See the
+Use the normal configuration for the API contract and PostgreSQL metadata, and
+the recovery overlay for partial write and delete failures. See the
 [functional test commands](../../../README.md#functional-tests).
 
 ## ID selections
@@ -190,7 +195,7 @@ Only IDs absent from both stores are returned in `not_found`, without failing
 the batch. Existing records that remain after a deletion attempt cause an error;
 SQL deletion stops when file removal fails, so callers retain Chroma vectors.
 The deletion return signature remains unchanged. Read
-batches also report storage/consistency failures in `unprocessed`, while keeping
+batches also report payload and ROI errors in `unprocessed`, while keeping
 per-record results. Scalar `read_id` requests retain the public plain text
 response; list/range requests return JSON encoded in that response text.
 `get_docs` keeps its existing `offset`/`limit` pagination contract.

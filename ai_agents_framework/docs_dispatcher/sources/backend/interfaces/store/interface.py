@@ -7,7 +7,7 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import ClassVar, Iterable, TYPE_CHECKING
 
-from interfaces.schema import RecordSchema
+from interfaces.schema import RecordSchema, RegionOfInterest
 
 
 if TYPE_CHECKING:
@@ -31,13 +31,13 @@ class StorageRecordEntryInterface(ABC):
     def init_record_from_path(self, file_uri: str | Path, unique_id: int, *,
                               logical_file_uri: str | Path | None = None,
                               parent_id: int = 0,
-                              offset: int = 0, metadata_text: str = "", doc_type: str = "", preserveOriginal: int = 1) -> RecordSchema:
+                              roi: RegionOfInterest | None = None, metadata_text: str = "", doc_type: str = "", preserveOriginal: int = 1) -> RecordSchema:
         """Create a full document and its metadata."""
 
     @abstractmethod
     def init_record_from_data(self, file_uri: str | Path | None, unique_id: int, data: bytes, *,
                               parent_id: int = 0,
-                              offset: int = 0, metadata_text: str = "", doc_type: str = "") -> RecordSchema:
+                              roi: RegionOfInterest | None = None, metadata_text: str = "", doc_type: str = "") -> RecordSchema:
         """Create a full document and its metadata."""
 
     @abstractmethod

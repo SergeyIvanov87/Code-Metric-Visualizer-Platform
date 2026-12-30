@@ -27,7 +27,7 @@ class AccessRecordEntryInterface(ABC):
 
     @abstractmethod
     def create_unique_ids(self, count: int = 1) -> Iterable[int]:
-        """Reserve database-generated record IDs using placeholder records."""
+        """Reserve database-generated record IDs."""
 
     @abstractmethod
     def create_records_by_ids(

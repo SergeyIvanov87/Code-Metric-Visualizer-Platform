@@ -30,6 +30,12 @@ services:
         test_pseudo_fs: "service:test_pseudo_fs"
     environment:
       - EXIT_ONCE_DONE=true
+    networks: [default, dispatcher-db]
+    secrets:
+      - source: backend_mysql_db_login
+        target: dispatcher_test_db_login
+      - source: backend_mysql_db_password
+        target: dispatcher_test_db_password
     volumes:
       - api.pmccabe_collector.restapi.org.ai-agents-framework.rag-dispatcher.test:/api
       - api.pmccabe_collector.project.ai-agents-framework.rag-dispatcher.persistent-store-data.test:/mnt/file_storage

@@ -3,7 +3,7 @@
 export WORK_DIR=${1}
 export PERSISTENT_STORAGE_DIR=${2}
 export SHARED_API_DIR=${3}
-export PYTHONPATH="${WORK_DIR}:${WORK_DIR}/utils:${WORK_DIR}/utils/modules"
+export PYTHONPATH="${WORK_DIR}:${WORK_DIR}/backend:${WORK_DIR}/utils:${WORK_DIR}/utils/modules"
 
 export MODULES="${WORK_DIR}/utils/modules"
 
