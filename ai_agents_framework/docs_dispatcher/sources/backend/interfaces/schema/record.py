@@ -6,27 +6,50 @@ from typing import Any
 from uuid import UUID
 
 
+_TEXT_APPLICATION_SUBTYPES = {
+    "ecmascript", "javascript", "json", "jsonl", "ndjson", "sql", "toml",
+    "x-httpd-php", "x-javascript", "x-ndjson", "x-sh", "x-shellscript",
+    "x-toml", "x-yaml", "xml", "yaml",
+}
+
+
 @dataclass
 class RegionOfInterest:
     """A byte range tagged with the MIME type of its parent document."""
 
     _data: dict = field(default_factory=dict)
 
-    def set_specific_roi(self, roi_type: str, *, offset: int, size: int) -> None:
-        self._validate_byte_range(offset, size)
-        self._data = {"type": roi_type, "offset": offset, "size": size}
+    @staticmethod
+    def supports_byte_range(mime_type: str) -> bool:
+        media_type = mime_type.split(";", 1)[0].strip().lower()
+        category, _, subtype = media_type.partition("/")
+        return category == "text" or (
+            category == "application"
+            and (subtype in _TEXT_APPLICATION_SUBTYPES or subtype.endswith(("+json", "+xml")))
+        )
 
-    def get_specific_roi(self, roi_type: str) -> tuple[int, int]:
+    def set_specific_roi(self, roi_type: str, parent_data: bytes, data: bytes) -> None:
+        self._require_byte_range(roi_type)
+        offset = parent_data.find(data)
+        if offset < 0:
+            raise ValueError("the chunk content cannot be found in the parent document")
+        self._data = {"type": roi_type, "offset": offset, "size": len(data)}
+
+    def get_specific_roi(self, roi_type: str, parent_data: bytes) -> bytes:
+        self._require_byte_range(roi_type)
         if not isinstance(self._data, dict) or self._data.get("type") != roi_type:
             raise ValueError(f"ROI type does not match the parent MIME type {roi_type}")
         offset, size = self._data.get("offset"), self._data.get("size")
-        self._validate_byte_range(offset, size)
-        return offset, size
-
-    @staticmethod
-    def _validate_byte_range(offset: object, size: object) -> None:
         if type(offset) is not int or type(size) is not int or offset < 0 or size < 0:
             raise ValueError(f"invalid offset={offset} or size={size}")
+        end = offset + size
+        if end > len(parent_data):
+            raise ValueError(f"range [{offset}, {end}) exceeds parent document size {len(parent_data)}")
+        return parent_data[offset:end]
+
+    def _require_byte_range(self, roi_type: str) -> None:
+        if not self.supports_byte_range(roi_type):
+            raise ValueError(f"byte-range ROI is unsupported for parent MIME type {roi_type}")
 
     def to_json_fields(self) -> dict:
         return self._data.copy()

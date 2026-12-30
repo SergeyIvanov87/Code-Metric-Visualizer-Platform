@@ -116,12 +116,16 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
             mime_type = parent["mime_type"]
         # Full documents and orphans have no parent metadata to inherit.
         else:
-            media = doc_type.rsplit(",", 1)[-1]
+            doc_types = doc_type.split(",")
+            media = doc_types[-1]
             mime_type = (
                 (media if "/" in media else guess_type(f"document.{media}")[0])
                 or guess_type(str(file_uri))[0]
                 or "application/octet-stream"
             )
+            # The agent tags decoded text, including code, as txt even when the extension has no text MIME mapping.
+            if "txt" in doc_types and not RegionOfInterest.supports_byte_range(mime_type):
+                mime_type = "text/plain"
             generation_id = uuid4()
         return RecordSchema(
             filepath=str(entry.document_path().absolute()), hash=file_hash, generation_id=generation_id,

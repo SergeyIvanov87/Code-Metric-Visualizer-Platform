@@ -136,8 +136,10 @@ class PostgresqlAccessRecordEntry(AccessRecordEntryInterface):
 
     @staticmethod
     def _chunk_record(row: ChunkRecord, parent: FileRecord) -> RecordSchema:
-        parent_path = Path(parent.filepath)
-        filepath = parent_path.parent.parent / row.chunk_id / parent_path.name
+        parent_payload = Path(parent.filepath)
+        parent_directory = parent_payload.parent
+        storage_root = parent_directory.parent
+        filepath = storage_root / row.chunk_id / parent_payload.name
         return RecordSchema(
             filepath=str(filepath), hash=row.chunk_hash, generation_id=row.generation_id,
             mime_type=parent.mime_type, parent_id=row.parent_id,

@@ -87,17 +87,29 @@ Each storage directory is named after its reserved ID. The shared
   Logical URI, input type, and comments are part of `metadata`.
 - `record_ext.json` contains `parent_id` and `roi`.
 
-A document's `parent_id` equals its own directory ID. A chunk's `parent_id`
-points to a different directory. Its ROI stores the parent's MIME type and
-the offset and size in bytes within the parent's payload. `RegionOfInterest`
-uses that MIME type when reading and writing the ROI in `record_ext.json`.
-A record with `parent_id = 0` is an orphan
-and is omitted from indexing. The store finds children by scanning the
-directories for the matching `parent_id`.
+```text
+/mnt/file_storage/
+├── 41/                         # document, parent_id = 41
+│   ├── payload.storage_bin     # full document bytes
+│   ├── record.json
+│   └── record_ext.json
+└── 42/                         # chunk, parent_id = 41
+    ├── payload.storage_bin     # empty placeholder
+    ├── record.json
+    └── record_ext.json         # parent_id and ROI
+```
 
-The access implementation maps `RecordSchema` to its own index rows.
-Persistent files and chunks use the reserved directory ID as their index
-key.
+Document and chunk directories are siblings. `RecordSchema.id` parses the
+decimal directory name as an integer for both. The access implementation
+stores a document ID as `files.id` and the decimal spelling of a chunk ID as
+`chunks.chunk_id`. `parent_id = 0` identifies an orphan and keeps it out of the
+index. The store finds children by scanning for the matching `parent_id`.
+
+For text and code, `RegionOfInterest` locates the chunk bytes in the parent and
+stores the parent's MIME type, byte offset, and size in `record_ext.json`. On
+read, it validates the MIME type and bounds before returning the bytes. The
+agent sends `txt` with the document, code, Markdown, data, web, or unknown group.
+When a `txt` input has no useful text MIME mapping, the store uses `text/plain`.
 
 ## Configuration
 

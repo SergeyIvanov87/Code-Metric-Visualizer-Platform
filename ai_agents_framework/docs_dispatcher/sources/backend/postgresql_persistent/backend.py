@@ -157,16 +157,12 @@ class PostgresqlPersistentBackend(Backend):
         if "base64" in stored_parent.doc_type.split(','):
             data = base64.b64decode(data)
 
-        # determine chunks offset and size
         parent_data = self.store.read_record_data(stored_parent)
-        offset = parent_data.find(data)
-        if offset < 0:
-            raise ValueError(
-                f"chunk does not belong to the parent document by ID: "
-                f"{stored_parent.id}, the chunk content cannot be found"
-            )
         roi = RegionOfInterest()
-        roi.set_specific_roi(stored_parent.mime_type, offset=offset, size=len(data))
+        try:
+            roi.set_specific_roi(stored_parent.mime_type, parent_data, data)
+        except ValueError as error:
+            raise ValueError(f"Cannot attach chunk to parent document id={document_id}: {error}") from error
 
         count_of_docs_to_insert = 1
         unique_id_candidates = self.access.create_unique_ids(count_of_docs_to_insert)
@@ -420,22 +416,13 @@ class PostgresqlPersistentBackend(Backend):
                 context_data = document_data
             else:
                 try:
-                    offset, size = roi.get_specific_roi(store_records_by_id[document_id].mime_type)
+                    context_data = roi.get_specific_roi(store_records_by_id[document_id].mime_type, document_data)
                 except ValueError as error:
                     results[record_id] = self._read_error(
                         record_id,
                         f"Chunk id={record_id} has an invalid ROI: {error}",
                     )
                     continue
-                chunk_end = offset + size
-                if chunk_end > len(document_data):
-                    results[record_id] = self._read_error(
-                        record_id,
-                        f"Chunk id={record_id} range [{offset}, {chunk_end}) "
-                        f"exceeds parent document size {len(document_data)}",
-                    )
-                    continue
-                context_data = document_data[offset:chunk_end]
 
             try:
                 context = context_data.decode("utf-8")

@@ -41,10 +41,14 @@ class Base(DeclarativeBase):
 
 
 def initialize_schema(engine: Engine) -> None:
-    with engine.begin() as connection:
+    # Each DDL check must see changes committed by the previous lock holder.
+    with (
+        engine.connect().execution_options(isolation_level="READ COMMITTED") as connection,
+        connection.begin(),
+    ):
         schema = inspect(connection)
         if schema.has_table("files") and schema.has_table("chunks"):
             return
-        # Serialize first-time schema creation when multiple clients start together.
+        # create_all checks again under the transaction lock before running DDL.
         connection.execute(text("SELECT pg_advisory_xact_lock(hashtext('doc_storage_schema'))"))
         Base.metadata.create_all(connection)

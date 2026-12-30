@@ -1,31 +1,43 @@
 """Check the PostgreSQL metadata written by the dispatcher and file sync access."""
 
+from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
 from threading import Barrier, Event
+from uuid import uuid4
 
 import dispatcher_api as api
 import pytest
+from psycopg2 import sql
+from sqlalchemy import event, inspect
+from sqlalchemy.engine import make_url
 from interfaces import RuntimeConfig
-from interfaces_impl.access.postgresql import PostgresqlAccessRecordEntry
+from interfaces_impl.access.postgresql import PostgresqlAccessRecordEntry, database
 from interfaces_impl.store.persistent import PersistentStorageRecordEntry
 from postgresql_persistent.backend import PostgresqlPersistentBackend
 
 
 @pytest.mark.parametrize(
-    ("doc_type", "expected_mime_type"),
-    [("txt", "text/plain"), ("text/markdown", "text/markdown")],
+    ("doc_type", "expected_mime_type", "filename"),
+    [
+        ("txt", "text/plain", "shared-name.txt"),
+        ("text/markdown", "text/markdown", "shared-name.txt"),
+        ("base64,txt,code", "text/plain", "shared-name.cpp"),
+    ],
 )
 def test_persistent_payloads_use_distinct_paths_and_store_chunk_rois(
-    created_record_ids, postgres_connection, doc_type, expected_mime_type,
+    created_record_ids, postgres_connection, doc_type, expected_mime_type, filename,
 ):
-    filename = "shared-name.txt"
     data = "α_first_second"
-    doc = api.put_doc_as_doc_data(data, filename=filename, doc_type=doc_type)
-    duplicate = api.put_doc_as_doc_data(data, filename=filename, doc_type=doc_type)
+    input_data, input_chunk = data, "first"
+    if doc_type.startswith("base64,"):
+        input_data = b64encode(data.encode()).decode("ascii")
+        input_chunk = b64encode(b"first").decode("ascii")
+    doc = api.put_doc_as_doc_data(input_data, filename=filename, doc_type=doc_type)
+    duplicate = api.put_doc_as_doc_data(input_data, filename=filename, doc_type=doc_type)
     created_record_ids.extend([doc, duplicate])
-    chunk = api.attach_chunk(doc, "first", "chunk_metadata")
+    chunk = api.attach_chunk(doc, input_chunk, "chunk_metadata")
     created_record_ids.append(chunk)
 
     with postgres_connection.cursor() as cursor:
@@ -70,6 +82,52 @@ def test_persistent_payloads_use_distinct_paths_and_store_chunk_rois(
         assert api.delete_docs(doc)["deleted from DB"] == 2
         cursor.execute("SELECT COUNT(*) FROM chunks WHERE parent_id = %s", (doc,))
         assert cursor.fetchone() == (0,)
+
+
+def test_byte_range_roi_rejects_images_on_attach_and_read(created_record_ids):
+    doc = api.put_doc_as_doc_data("parent_chunk", doc_type="image,png", filename="image.png")
+    created_record_ids.append(doc)
+    result = api.execute_json_api("attach_doc_chunk", {"-doc_id": doc, "doc_data": "chunk"})
+    assert result["error_code"] != 0
+    assert "byte-range ROI is unsupported for parent MIME type image/png" in result["error_msg"]
+
+    chunk = doc + 1
+    api.create_storage_chunk(chunk, doc, "parent_chunk", "chunk")
+    created_record_ids.append(chunk)
+    result = api.execute_json_api("read_id", {"id": f"{doc},{chunk}"})
+    assert result["unprocessed"] == [chunk]
+    assert "byte-range ROI is unsupported for parent MIME type image/png" in result["records"][str(chunk)]["error_msg"]
+
+
+def test_concurrent_first_access_initializes_schema_once(database_config, postgres_connection):
+    schema_name = f"concurrent_init_{uuid4().hex}"
+    options = database_config.options
+    db_uri = make_url(options["db_uri"]).update_query_dict({"options": f"-c search_path={schema_name}"})
+    engine = database.create_engine(
+        Path(options["db_login_secret"]), Path(options["db_pwd_secret"]), db_uri.render_as_string(),
+    )
+    engine.update_execution_options(isolation_level="REPEATABLE READ")
+    ready = Barrier(2, timeout=15)
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def wait_for_schema_lookups(connection, cursor, statement, parameters, context, executemany):
+        if "pg_advisory_xact_lock" in statement:
+            ready.wait()
+
+    with postgres_connection.cursor() as cursor:
+        cursor.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema_name)))
+        try:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                first = executor.submit(database.initialize_schema, engine)
+                second = executor.submit(database.initialize_schema, engine)
+                first.result(timeout=20)
+                second.result(timeout=20)
+            schema = inspect(engine)
+            assert set(schema.get_table_names()) == {"files", "chunks"}
+            assert schema.has_sequence("doc_storage_record_id_seq")
+        finally:
+            engine.dispose()
+            cursor.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema_name)))
 
 
 def test_sync_leaves_orphan_records_in_storage(created_record_ids, database_config, postgres_connection):
