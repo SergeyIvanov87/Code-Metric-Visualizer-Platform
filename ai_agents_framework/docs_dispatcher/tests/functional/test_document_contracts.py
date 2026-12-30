@@ -20,6 +20,18 @@ def test_inline_base64_keeps_filename_and_decodes_payload(created_record_ids):
     assert (info["file_uri"], info["type"]) == (filename, "base64,txt")
 
 
+def test_empty_document_still_has_a_payload_file(created_record_ids):
+    with tempfile.NamedTemporaryFile(dir=api.STORAGE_ROOT, suffix=".txt") as source:
+        Path(source.name).chmod(0o644)
+        doc = api.put_doc_by_uri(source.name)
+        created_record_ids.append(doc)
+
+    api.assert_document_storage(doc, "")
+    info = api.execute_json_api("get_doc_info", {"-doc_ids": doc})
+    assert info["found"] == [doc]
+    assert info[str(doc)]["info"]["chunks"] == []
+
+
 def test_uri_keeps_bytes_and_logical_name_and_chunk_byte_bounds(created_record_ids):
     content = " \r\n\tдокумент α selected\u2003\r\n"
     logical_name = "logical directory/compose,analysis=api.yaml"

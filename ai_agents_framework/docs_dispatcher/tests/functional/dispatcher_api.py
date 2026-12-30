@@ -137,8 +137,7 @@ def assert_chunk_storage(
     metadata: str,
 ) -> None:
     directory = record_dir(record_id)
-    assert {path.name for path in directory.iterdir()} == {"record.json", "record_ext.json", "payload.storage_bin"}
-    assert storage_file(directory).read_bytes() == b""
+    assert {path.name for path in directory.iterdir()} == {"record.json", "record_ext.json"}
     record = read_storage_record(record_id)
     parent = read_storage_record(parent_id)
     expected_offset = parent_data.encode().index(chunk_data.encode())
@@ -242,7 +241,6 @@ def create_storage_document(record_id: int, file_uri: str, content: str) -> None
 def create_storage_chunk(record_id: int, parent_id: int, parent_data: str, chunk_data: str) -> None:
     directory = record_dir(record_id)
     directory.mkdir(mode=0o777, parents=True, exist_ok=False)
-    (directory / "payload.storage_bin").touch()
     parent = read_storage_record(parent_id)
     write_storage_record(record_id, {
         "filepath": str(directory / "payload.storage_bin"), "hash": sha256(chunk_data.encode()).hexdigest(),

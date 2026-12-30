@@ -68,8 +68,10 @@ and chunk byte ranges refer to the original payload bytes. Inline input continue
 to use `prepare_doc_data()` normalization.
 
 The backend calls `AccessRecordEntryInterface.create_unique_ids()` to reserve
-an ID. The reservation completes before the store writes the payload and
-record metadata. The backend then passes the resulting `RecordSchema` to
+an ID. The reservation completes before the store stages the record on the
+same volume. The store syncs the record files and publishes the completed
+directory with a rename. If a writer stops before the rename, its temporary
+directory stays outside the numeric record scan. The backend then passes the resulting `RecordSchema` to
 `AccessRecordEntryInterface.create_records_by_ids()`. A failed index write
 triggers cleanup of the newly created directory. Document and chunk creation
 can run concurrently. Deletion removes storage records before deleting their
@@ -94,7 +96,6 @@ Each storage directory is named after its reserved ID. The shared
 │   ├── record.json
 │   └── record_ext.json
 └── 42/                         # chunk, parent_id = 41
-    ├── payload.storage_bin     # empty placeholder
     ├── record.json
     └── record_ext.json         # parent_id and ROI
 ```
@@ -103,7 +104,10 @@ Document and chunk directories are siblings. `RecordSchema.id` parses the
 decimal directory name as an integer for both. The access implementation
 stores a document ID as `files.id` and the decimal spelling of a chunk ID as
 `chunks.chunk_id`. `parent_id = 0` identifies an orphan and keeps it out of the
-index. The store finds children by scanning for the matching `parent_id`.
+index. Every document has a payload file, including a zero-byte document.
+The store skips directories with nonempty payloads when scanning for children
+and confirms the parent from `record_ext.json`. A chunk's `filepath` still
+uses the canonical payload path to identify its directory.
 
 For text and code, `RegionOfInterest` locates the chunk bytes in the parent and
 stores the parent's MIME type, byte offset, and size in `record_ext.json`. On

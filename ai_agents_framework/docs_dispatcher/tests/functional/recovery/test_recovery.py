@@ -2,10 +2,12 @@
 
 import os
 import tempfile
+from multiprocessing import get_context
 
 import pytest
 
 import dispatcher_api as api
+from interfaces_impl.store.persistent import PersistentStorageRecordEntry
 
 
 def leave_free_blocks(file, blocks):
@@ -62,6 +64,44 @@ def test_failed_inline_write_cleans_partial_record(created_record_ids):
     assert "No space left" in result["error_msg"]
     assert api.storage_record_ids() == before
     api.assert_sync_is_clean(len(before))
+
+
+def test_document_without_a_payload_cannot_be_published(tmp_path, monkeypatch):
+    store = PersistentStorageRecordEntry(tmp_path)
+    monkeypatch.setattr(PersistentStorageRecordEntry, "write_document", lambda entry, data: len(data))
+
+    with pytest.raises(OSError, match="missing a regular payload file"):
+        store.init_record_from_data("doc.txt", 1, b"content", parent_id=1)
+
+    assert list(tmp_path.iterdir()) == []
+    assert store.get_all_records() == {}
+
+
+def test_interrupted_document_creation_never_exposes_numeric_directory(tmp_path, monkeypatch):
+    store = PersistentStorageRecordEntry(tmp_path)
+    write_fields = PersistentStorageRecordEntry.write_fields
+
+    def interrupt_before_publication(entry, record):
+        write_fields(entry, record)
+        os._exit(73)
+
+    monkeypatch.setattr(PersistentStorageRecordEntry, "write_fields", interrupt_before_publication)
+    writer = get_context("fork").Process(
+        target=store.init_record_from_data,
+        args=("doc.txt", 1, b"content"),
+        kwargs={"parent_id": 1},
+    )
+    writer.start()
+    try:
+        writer.join(timeout=10)
+        assert writer.exitcode == 73
+    finally:
+        if writer.is_alive():
+            writer.kill()
+            writer.join()
+
+    assert not (tmp_path / "1").exists()
+    assert store.get_all_records() == {}
 
 
 def test_database_delete_failure_allows_retry(created_record_ids, postgres_connection):

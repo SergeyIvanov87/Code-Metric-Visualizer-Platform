@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from hashlib import file_digest, sha256
 import json
 from mimetypes import guess_type
+import os
 from pathlib import Path
 import shutil
 from typing import Iterable
@@ -36,13 +37,27 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
     def write_fields(self, record: RecordSchema) -> None:
         self.require_directory()
         fields, ext = record.to_json_fields()
-        (self.directory / self.record_ext_file).write_text(json.dumps(ext), encoding="utf-8")
+        self._write_json(self.directory / self.record_ext_file, ext)
         self._publish_record_file(fields)
 
     def _publish_record_file(self, fields: dict) -> None:
         pending = self.directory / f".{self.record_file}.tmp"
-        pending.write_text(json.dumps(fields, ensure_ascii=False), encoding="utf-8")
+        self._write_json(pending, fields)
         pending.replace(self.directory / self.record_file)
+
+    @staticmethod
+    def _write_json(path: Path, fields: dict) -> None:
+        with path.open("w", encoding="utf-8") as output:
+            output.write(json.dumps(fields, ensure_ascii=False))
+            output.flush()
+            os.fsync(output.fileno())
+
+    def _sync_directory(self) -> None:
+        descriptor = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
 
     def require_directory(self) -> None:
         assert self.exists(), (
@@ -65,23 +80,51 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
                 f"{self.directory} failed: {cleanup_error}"
             ) from original_error
 
+    @contextmanager
+    def _create_record(self, unique_id: int, parent_id: int):
+        entry = self._entry(unique_id)
+        if entry.directory.exists() or entry.directory.is_symlink():
+            raise FileExistsError(f"Storage record already exists: {entry.directory}")
+        pending = type(self)(self.directory / f".record-{unique_id}-{uuid4().hex}")
+        pending.create()
+        cleanup_entry = pending
+        try:
+            yield pending, entry
+            if not RecordSchema.is_chunk(unique_id, parent_id):
+                payload_path = pending.document_path()
+                if not payload_path.is_file() or payload_path.is_symlink():
+                    raise OSError(f"Storage record id={unique_id} is missing a regular payload file")
+                with payload_path.open("rb") as payload:
+                    os.fsync(payload.fileno())
+            # The numeric directory becomes visible with all its files present.
+            pending._sync_directory()
+            pending.directory.rename(entry.directory)
+            cleanup_entry = entry
+            self._sync_directory()
+        except Exception as error:
+            cleanup_entry._cleanup_incomplete_entry(error)
+            raise
+
     def init_record_from_path(self, file_uri: str | Path, unique_id: int, *,
                               logical_file_uri: str | Path | None = None,
                               parent_id: int = 0, roi: RegionOfInterest | None = None, metadata_text: str = "", doc_type: str = "", preserveOriginal: int = 1) -> RecordSchema:
         if not self.exists():
             raise RuntimeError(f"Cannot add the main document: {file_uri}, the storage path doesn't exist: {self.directory}")
-        entry = self._entry(unique_id)
-        entry.create()
+        source = Path(file_uri)
+        is_chunk = RecordSchema.is_chunk(unique_id, parent_id)
         stored_file_uri = file_uri if logical_file_uri is None else logical_file_uri
-        try:
-            entry.copy_document(file_uri, preserveOriginal=preserveOriginal)
-            with entry.document_path().open("rb") as payload:
+        with self._create_record(unique_id, parent_id) as (pending, entry):
+            if is_chunk:
+                payload_path = source
+            else:
+                pending.copy_document(source, preserveOriginal=preserveOriginal)
+                payload_path = pending.document_path()
+            with payload_path.open("rb") as payload:
                 file_hash = file_digest(payload, "sha256").digest()
+            if is_chunk and preserveOriginal == 0:
+                source.unlink()
             record = self._record(entry, unique_id, parent_id, roi, stored_file_uri, file_hash, metadata_text, doc_type)
-            entry.write_fields(record)
-        except Exception as error:
-            entry._cleanup_incomplete_entry(error)
-            raise
+            pending.write_fields(record)
 
         return record
 
@@ -91,16 +134,13 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
                               roi: RegionOfInterest | None = None, metadata_text: str = "", doc_type: str = "") -> RecordSchema:
         if not self.exists():
             raise RuntimeError(f"Cannot add the main document: {file_uri}, the storage path doesn't exist: {self.directory}")
-        entry = self._entry(unique_id)
-        entry.create()
-        try:
-            payload = data if parent_id == unique_id else b""
-            entry.write_document(payload)
+        with self._create_record(unique_id, parent_id) as (pending, entry):
+            if not RecordSchema.is_chunk(unique_id, parent_id):
+                payload = data if parent_id == unique_id else b""
+                if pending.write_document(payload) != len(payload):
+                    raise OSError(f"Incomplete payload write for storage record id={unique_id}")
             record = self._record(entry, unique_id, parent_id, roi, file_uri, sha256(data).digest(), metadata_text, doc_type)
-            entry.write_fields(record)
-        except Exception as error:
-            entry._cleanup_incomplete_entry(error)
-            raise
+            pending.write_fields(record)
 
         return record
 
@@ -220,8 +260,15 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
                 continue
             if not (directory / self.record_file).is_file():
                 continue
+            entry = type(self)(directory)
             try:
-                ext = type(self)(directory).read_record_ext_fields()
+                # Empty files can belong to empty documents or earlier chunk placeholders.
+                if entry.document_path().stat().st_size > 0:
+                    continue
+            except FileNotFoundError:
+                pass
+            try:
+                ext = entry.read_record_ext_fields()
             except FileNotFoundError:
                 if (directory / self.record_file).exists():
                     raise
@@ -247,6 +294,10 @@ class PersistentStorageRecordEntry(StorageRecordEntryInterface):
     def copy_document(self, file_uri: str | Path, preserveOriginal: int = 1) -> None:
         if preserveOriginal != 0:
             shutil.copyfile(file_uri, self.document_path())
+        elif Path(file_uri).is_symlink():
+            # Consume the source link while storing independent document bytes.
+            shutil.copyfile(file_uri, self.document_path())
+            Path(file_uri).unlink()
         else:
             # shutil.move uses rename where possible and handles cross-mount uploads.
             shutil.move(str(file_uri), str(self.document_path()))
